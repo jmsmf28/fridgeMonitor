@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { api, clearToken } from '../api';
 import TemperatureChart from './TemperatureChart';
 
@@ -358,9 +358,6 @@ export default function AdminBoard() {
           <p className="light-sub">Clientes, arcas e leituras de todos os restaurantes.</p>
         </div>
         <div className="header-actions">
-          <Link className="ghost-button" to="/dashboard">
-            ← O meu dashboard
-          </Link>
           <button className="ghost-button" onClick={handleLogout}>
             Sair
           </button>

@@ -18,8 +18,11 @@ export default function Login() {
       setToken(data.token);
       // Guarda a flag de admin para gate do painel de admin (só isto — nunca
       // a usar como autorização real; a autorização é sempre validada no backend).
-      sessionStorage.setItem('isAdmin', data.user?.isAdmin ? '1' : '');
-      navigate('/dashboard');
+      const admin = Boolean(data.user?.isAdmin);
+      sessionStorage.setItem('isAdmin', admin ? '1' : '');
+      // O admin é um super-utilizador sem restaurante nem arcas: entra direto
+      // no painel de administração, não no dashboard de dono.
+      navigate(admin ? '/admin' : '/dashboard');
     } catch (err) {
       setError(err.message);
     } finally {
