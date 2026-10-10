@@ -237,6 +237,91 @@ function AddDeviceForm({ restaurantId, onCreated }) {
   );
 }
 
+// Provisionar uma arca de fábrica (sem dono). Mostra o código de
+// emparelhamento (para a etiqueta) e o device_token (para o firmware).
+function ProvisionDeviceForm({ onProvisioned }) {
+  const [label, setLabel] = useState('');
+  const [deviceType, setDeviceType] = useState('refrigeration');
+  const [created, setCreated] = useState(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const device = await api.adminProvisionDevice({ label: label.trim(), deviceType });
+      setCreated(device);
+      setLabel('');
+      onProvisioned?.();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (created) {
+    return (
+      <div className="add-fridge-card">
+        <h2>Arca de fábrica #{created.id} criada</h2>
+        <p className="device-range">
+          Imprime o <strong>código de emparelhamento</strong> na etiqueta do equipamento e grava o{' '}
+          <strong>device token</strong> no firmware. O token nunca vai para o cliente.
+        </p>
+        <label>Código de emparelhamento (etiqueta)</label>
+        <code className="token-box">{created.pairing_code}</code>
+        <label>Device token (firmware)</label>
+        <code className="token-box">{created.device_token}</code>
+        <button className="primary-button" onClick={() => setCreated(null)}>Concluído</button>
+      </div>
+    );
+  }
+
+  return (
+    <form className="add-fridge-card" onSubmit={handleSubmit}>
+      <h2>Provisionar arca (fábrica)</h2>
+      <p className="device-range">
+        Cria uma arca sem dono, pronta a ser emparelhada por um cliente com o código da etiqueta.
+      </p>
+
+      <label htmlFor="prov-label">Etiqueta interna (opcional)</label>
+      <input
+        id="prov-label"
+        type="text"
+        placeholder="Lote 2026-01 / caixa 12"
+        value={label}
+        onChange={(e) => setLabel(e.target.value)}
+      />
+
+      <label>Tipo de equipamento</label>
+      <div className="type-toggle">
+        <button
+          type="button"
+          className={deviceType === 'refrigeration' ? 'active' : ''}
+          onClick={() => setDeviceType('refrigeration')}
+        >
+          Refrigeração
+        </button>
+        <button
+          type="button"
+          className={deviceType === 'freezer' ? 'active' : ''}
+          onClick={() => setDeviceType('freezer')}
+        >
+          Congelação
+        </button>
+      </div>
+
+      {error && <p className="error-text">{error}</p>}
+
+      <button type="submit" className="primary-button" disabled={loading}>
+        {loading ? 'A gerar…' : 'Gerar código + token'}
+      </button>
+    </form>
+  );
+}
+
 // Detalhe de um cliente: as suas arcas + mini-gráficos de leituras
 function ClientDetail({ client }) {
   const [devices, setDevices] = useState(null);
@@ -324,6 +409,8 @@ function ClientDetail({ client }) {
 
 export default function AdminBoard() {
   const [clients, setClients] = useState(null);
+  const [unclaimed, setUnclaimed] = useState([]);
+  const [showPool, setShowPool] = useState(false);
   const [error, setError] = useState('');
   const [openId, setOpenId] = useState(null);
   const navigate = useNavigate();
@@ -338,9 +425,18 @@ export default function AdminBoard() {
     }
   }, []);
 
+  const loadUnclaimed = useCallback(async () => {
+    try {
+      setUnclaimed(await api.adminUnclaimedDevices());
+    } catch {
+      /* secção secundária — falha silenciosa */
+    }
+  }, []);
+
   useEffect(() => {
     loadClients();
-  }, [loadClients]);
+    loadUnclaimed();
+  }, [loadClients, loadUnclaimed]);
 
   function handleLogout() {
     clearToken();
@@ -349,6 +445,7 @@ export default function AdminBoard() {
 
   const totalClients = clients?.length ?? 0;
   const totalDevices = clients?.reduce((sum, c) => sum + Number(c.device_count), 0) ?? 0;
+  const unclaimedCount = unclaimed.length;
 
   return (
     <div className="dashboard">
@@ -379,11 +476,56 @@ export default function AdminBoard() {
             <div className="stat-label">Total de arcas</div>
           </div>
         </div>
+        <div className="stat-card">
+          <span className="stat-icon tone-warning">🔗</span>
+          <div>
+            <div className="stat-value">{unclaimedCount}</div>
+            <div className="stat-label">Por emparelhar</div>
+          </div>
+        </div>
       </div>
 
       <div className="add-fridge-row">
         <AddClientForm onCreated={loadClients} />
+        <button
+          className="ghost-button add-fridge-toggle"
+          onClick={() => setShowPool((v) => !v)}
+        >
+          🔗 Arcas por emparelhar ({unclaimedCount})
+        </button>
       </div>
+
+      {showPool && (
+        <section className="client-row">
+          <div className="client-summary">
+            <div className="client-info">
+              <h3>Provisionamento (fábrica)</h3>
+              <p className="light-sub">
+                Arcas sem dono, prontas a emparelhar com o código da etiqueta.
+              </p>
+            </div>
+            <button className="ghost-button" onClick={loadUnclaimed}>↻ Atualizar</button>
+          </div>
+
+          <div className="admin-devices">
+            <ProvisionDeviceForm onProvisioned={loadUnclaimed} />
+            {unclaimed.length === 0 ? (
+              <p className="light-sub">Não há arcas por emparelhar.</p>
+            ) : (
+              <ul className="pool-list">
+                {unclaimed.map((d) => (
+                  <li key={d.id} className="pool-item">
+                    <span>#{d.id} · {d.name}</span>
+                    <span className="status-pill">
+                      {d.has_code ? 'Com código' : 'Código usado'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      )}
 
       {error && <p className="error-text">{error}</p>}
 

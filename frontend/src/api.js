@@ -62,6 +62,10 @@ export const api = {
   createDevice: (payload) =>
     request("/api/devices", { method: "POST", body: JSON.stringify(payload) }),
 
+  // Emparelha uma arca pré-provisionada com o código da etiqueta.
+  claimDevice: (payload) =>
+    request("/api/devices/claim", { method: "POST", body: JSON.stringify(payload) }),
+
   getLogs: (deviceId, limit = 100) =>
     request(`/api/devices/${deviceId}/logs?limit=${limit}`),
 
@@ -89,6 +93,12 @@ export const api = {
 
   adminLogs: (restaurantId, deviceId, limit = 100) =>
     request(`/api/admin/clients/${restaurantId}/devices/${deviceId}/logs?limit=${limit}`),
+
+  // Provisionar arcas sem dono (fábrica) e listar as por emparelhar.
+  adminProvisionDevice: (payload) =>
+    request("/api/admin/devices", { method: "POST", body: JSON.stringify(payload) }),
+
+  adminUnclaimedDevices: () => request("/api/admin/devices/unclaimed"),
 
   // Devolve um Blob (PDF), não JSON — não pode passar por request().
   async downloadDeviceReport(deviceId, month, year) {

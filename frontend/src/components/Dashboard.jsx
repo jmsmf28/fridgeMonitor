@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { api, clearToken, isAdmin } from '../api';
 import TemperatureChart from './TemperatureChart';
 import AddFridgeForm from './AddFridgeForm';
+import PairFridgeForm from './PairFridgeForm';
 import WhatsAppSettings from './WhatsAppSettings';
 
 const POLL_INTERVAL_MS = 30 * 1000; // atualização "quase em tempo real" por polling
@@ -168,6 +169,7 @@ export default function Dashboard() {
       </div>
 
       <div className="add-fridge-row">
+        <PairFridgeForm onPaired={loadDevices} />
         <AddFridgeForm onCreated={loadDevices} />
       </div>
 
