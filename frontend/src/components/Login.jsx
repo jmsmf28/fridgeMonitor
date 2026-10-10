@@ -27,6 +27,7 @@ export default function Login() {
   return (
     <div className="auth-screen">
       <form className="auth-card" onSubmit={handleSubmit}>
+        <div className="auth-brand">❄️</div>
         <h1>Registo de Temperaturas</h1>
         <p className="subtitle">Entra para veres as arcas do teu restaurante</p>
 
@@ -52,7 +53,7 @@ export default function Login() {
 
         {error && <p className="error-text">{error}</p>}
 
-        <button type="submit" disabled={loading}>
+        <button type="submit" className="primary-button" disabled={loading}>
           {loading ? 'A entrar…' : 'Entrar'}
         </button>
       </form>
