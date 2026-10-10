@@ -16,6 +16,9 @@ export default function Login() {
     try {
       const data = await api.login(email, password);
       setToken(data.token);
+      // Guarda a flag de admin para gate do painel de admin (só isto — nunca
+      // a usar como autorização real; a autorização é sempre validada no backend).
+      sessionStorage.setItem('isAdmin', data.user?.isAdmin ? '1' : '');
       navigate('/dashboard');
     } catch (err) {
       setError(err.message);

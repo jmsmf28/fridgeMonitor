@@ -14,6 +14,12 @@ export function setToken(token) {
 
 export function clearToken() {
   sessionStorage.removeItem("token");
+  sessionStorage.removeItem("isAdmin");
+}
+
+// True se o utilizador autenticado é administrador (definido no login).
+export function isAdmin() {
+  return sessionStorage.getItem("isAdmin") === "1";
 }
 
 async function request(path, options = {}) {
@@ -66,6 +72,23 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ whatsappNumber }),
     }),
+
+  // ---- Painel de admin ----
+  listClients: () => request("/api/admin/clients"),
+
+  createClient: (payload) =>
+    request("/api/admin/clients", { method: "POST", body: JSON.stringify(payload) }),
+
+  adminDevices: (restaurantId) => request(`/api/admin/clients/${restaurantId}/devices`),
+
+  adminCreateDevice: (restaurantId, payload) =>
+    request(`/api/admin/clients/${restaurantId}/devices`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  adminLogs: (restaurantId, deviceId, limit = 100) =>
+    request(`/api/admin/clients/${restaurantId}/devices/${deviceId}/logs?limit=${limit}`),
 
   // Devolve um Blob (PDF), não JSON — não pode passar por request().
   async downloadDeviceReport(deviceId, month, year) {

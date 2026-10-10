@@ -1,0 +1,422 @@
+import { useEffect, useState, useCallback } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { api, clearToken } from '../api';
+import TemperatureChart from './TemperatureChart';
+
+// "há X min" a partir de um timestamp (mesmo helper do Dashboard)
+function timeAgo(ts) {
+  if (!ts) return 'sem atividade';
+  const mins = Math.floor((Date.now() - new Date(ts).getTime()) / 60000);
+  if (mins < 1) return 'há instantes';
+  if (mins === 1) return 'há 1 min';
+  if (mins < 60) return `há ${mins} min`;
+  const h = Math.floor(mins / 60);
+  if (h === 1) return 'há 1 h';
+  const d = Math.floor(h / 24);
+  if (d === 1) return 'há 1 dia';
+  return `há ${d} dias`;
+}
+
+// Formulário de "novo cliente" (restaurante + dono)
+function AddClientForm({ onCreated }) {
+  const [open, setOpen] = useState(false);
+  const [restaurantName, setRestaurantName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setError('');
+    if (!restaurantName.trim() || !email.trim()) {
+      setError('Preenche o nome do restaurante e o email.');
+      return;
+    }
+    if (password.length < 8) {
+      setError('A password deve ter pelo menos 8 caracteres.');
+      return;
+    }
+    setLoading(true);
+    try {
+      await api.createClient({ restaurantName: restaurantName.trim(), email: email.trim(), password });
+      setRestaurantName('');
+      setEmail('');
+      setPassword('');
+      setOpen(false);
+      onCreated?.();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <button className="ghost-button add-fridge-toggle" onClick={() => setOpen(true)}>
+        + Adicionar cliente
+      </button>
+    );
+  }
+
+  return (
+    <form className="add-fridge-card" onSubmit={handleSubmit}>
+      <div className="device-card-header">
+        <h2>Novo cliente</h2>
+        <button type="button" className="ghost-button" onClick={() => setOpen(false)}>
+          Cancelar
+        </button>
+      </div>
+
+      <label htmlFor="client-restaurant">Nome do restaurante</label>
+      <input
+        id="client-restaurant"
+        type="text"
+        placeholder="Restaurante Exemplo"
+        value={restaurantName}
+        onChange={(e) => setRestaurantName(e.target.value)}
+        required
+      />
+
+      <label htmlFor="client-email">Email do dono</label>
+      <input
+        id="client-email"
+        type="email"
+        placeholder="dono@exemplo.pt"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        required
+      />
+
+      <label htmlFor="client-password">Password (mín. 8 caracteres)</label>
+      <input
+        id="client-password"
+        type="password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        required
+      />
+
+      {error && <p className="error-text">{error}</p>}
+
+      <button type="submit" className="primary-button" disabled={loading}>
+        {loading ? 'A criar…' : 'Criar cliente'}
+      </button>
+    </form>
+  );
+}
+
+// Formulário de "nova arca" para um cliente (mostra o token uma única vez)
+function AddDeviceForm({ restaurantId, onCreated }) {
+  const [name, setName] = useState('');
+  const [deviceType, setDeviceType] = useState('refrigeration');
+  const [minTemp, setMinTemp] = useState(0);
+  const [maxTemp, setMaxTemp] = useState(5);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [created, setCreated] = useState(null);
+
+  function handleTypeChange(type) {
+    setDeviceType(type);
+    if (type === 'freezer') {
+      setMinTemp(-30);
+      setMaxTemp(-18);
+    } else {
+      setMinTemp(0);
+      setMaxTemp(5);
+    }
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setError('');
+    if (!name.trim()) {
+      setError('Dá um nome à arca (ex: "Arca 1 - Cozinha").');
+      return;
+    }
+    if (Number(minTemp) >= Number(maxTemp)) {
+      setError('O limite mínimo tem de ser menor que o máximo.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const device = await api.adminCreateDevice(restaurantId, {
+        name: name.trim(),
+        deviceType,
+        minTemp: Number(minTemp),
+        maxTemp: Number(maxTemp),
+      });
+      setCreated(device);
+      setName('');
+      onCreated?.();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (created) {
+    return (
+      <div className="add-fridge-card">
+        <h2>Arca "{created.name}" criada</h2>
+        <p className="device-range">
+          Copia este token agora — não voltará a ser mostrado. Cola-o em <code>DEVICE_TOKEN</code> no
+          firmware do ESP32.
+        </p>
+        <code className="token-box">{created.device_token}</code>
+        <button className="primary-button" onClick={() => setCreated(null)}>
+          Concluído
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <form className="add-fridge-card" onSubmit={handleSubmit}>
+      <h2>Nova arca</h2>
+
+      <label htmlFor="admin-fridge-name">Nome</label>
+      <input
+        id="admin-fridge-name"
+        type="text"
+        placeholder="Arca 1 - Cozinha"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        required
+      />
+
+      <label>Tipo de equipamento</label>
+      <div className="type-toggle">
+        <button
+          type="button"
+          className={deviceType === 'refrigeration' ? 'active' : ''}
+          onClick={() => handleTypeChange('refrigeration')}
+        >
+          Refrigeração (0°C–5°C)
+        </button>
+        <button
+          type="button"
+          className={deviceType === 'freezer' ? 'active' : ''}
+          onClick={() => handleTypeChange('freezer')}
+        >
+          Congelação (≤ -18°C)
+        </button>
+      </div>
+
+      <div className="range-fields">
+        <div>
+          <label htmlFor="admin-fridge-min">Temp. mínima (°C)</label>
+          <input
+            id="admin-fridge-min"
+            type="number"
+            step="0.5"
+            value={minTemp}
+            onChange={(e) => setMinTemp(e.target.value)}
+          />
+        </div>
+        <div>
+          <label htmlFor="admin-fridge-max">Temp. máxima (°C)</label>
+          <input
+            id="admin-fridge-max"
+            type="number"
+            step="0.5"
+            value={maxTemp}
+            onChange={(e) => setMaxTemp(e.target.value)}
+          />
+        </div>
+      </div>
+
+      {error && <p className="error-text">{error}</p>}
+
+      <button type="submit" className="primary-button" disabled={loading}>
+        {loading ? 'A criar…' : 'Criar arca'}
+      </button>
+    </form>
+  );
+}
+
+// Detalhe de um cliente: as suas arcas + mini-gráficos de leituras
+function ClientDetail({ client }) {
+  const [devices, setDevices] = useState(null);
+  const [logsByDevice, setLogsByDevice] = useState({});
+  const [error, setError] = useState('');
+  const [showAddDevice, setShowAddDevice] = useState(false);
+
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      const list = await api.adminDevices(client.id);
+      setDevices(list);
+      const entries = await Promise.all(
+        list.map(async (d) => [d.id, await api.adminLogs(client.id, d.id, 60)])
+      );
+      setLogsByDevice(Object.fromEntries(entries));
+    } catch (err) {
+      setError(err.message);
+    }
+  }, [client.id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (devices === null && !error) {
+    return <p className="light-sub">A carregar arcas…</p>;
+  }
+
+  return (
+    <div className="admin-devices">
+      {error && <p className="error-text">{error}</p>}
+
+      {!showAddDevice && (
+        <button
+          className="ghost-button add-fridge-toggle"
+          onClick={() => setShowAddDevice(true)}
+        >
+          + Adicionar arca a este cliente
+        </button>
+      )}
+      {showAddDevice && (
+        <AddDeviceForm
+          restaurantId={client.id}
+          onCreated={() => {
+            setShowAddDevice(false);
+            load();
+          }}
+        />
+      )}
+
+      {devices && devices.length === 0 && (
+        <p className="light-sub">Este cliente ainda não tem arcas registadas.</p>
+      )}
+
+      {devices && devices.length > 0 && (
+        <div className="device-grid">
+          {devices.map((device) => {
+            const logs = logsByDevice[device.id] || [];
+            const latest = logs[logs.length - 1];
+            return (
+              <article key={device.id} className="device-card">
+                <div className="device-card-header">
+                  <h2>{device.name}</h2>
+                  {!device.is_active && <span className="status-pill tone-warning">Inativa</span>}
+                </div>
+                <p className="device-range">
+                  {device.device_type === 'freezer' ? 'Congelação' : 'Refrigeração'} · Limite:{' '}
+                  {device.min_temp}°C a {device.max_temp}°C
+                </p>
+                <p className="last-read">
+                  Última leitura: {latest ? timeAgo(latest.recorded_at) : '—'}
+                </p>
+                <div className="mini-chart">
+                  <TemperatureChart logs={logs} minTemp={device.min_temp} maxTemp={device.max_temp} />
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function AdminBoard() {
+  const [clients, setClients] = useState(null);
+  const [error, setError] = useState('');
+  const [openId, setOpenId] = useState(null);
+  const navigate = useNavigate();
+
+  const loadClients = useCallback(async () => {
+    setError('');
+    try {
+      const list = await api.listClients();
+      setClients(list);
+    } catch (err) {
+      setError(err.message);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadClients();
+  }, [loadClients]);
+
+  function handleLogout() {
+    clearToken();
+    navigate('/login');
+  }
+
+  const totalClients = clients?.length ?? 0;
+  const totalDevices = clients?.reduce((sum, c) => sum + Number(c.device_count), 0) ?? 0;
+
+  return (
+    <div className="dashboard">
+      <header className="dashboard-header">
+        <div className="title-block">
+          <h1>🛠 Painel de Admin</h1>
+          <p className="light-sub">Clientes, arcas e leituras de todos os restaurantes.</p>
+        </div>
+        <div className="header-actions">
+          <Link className="ghost-button" to="/dashboard">
+            ← O meu dashboard
+          </Link>
+          <button className="ghost-button" onClick={handleLogout}>
+            Sair
+          </button>
+        </div>
+      </header>
+
+      <div className="stat-grid">
+        <div className="stat-card">
+          <span className="stat-icon">🏢</span>
+          <div>
+            <div className="stat-value">{totalClients}</div>
+            <div className="stat-label">Clientes</div>
+          </div>
+        </div>
+        <div className="stat-card">
+          <span className="stat-icon tone-ok">🧊</span>
+          <div>
+            <div className="stat-value">{totalDevices}</div>
+            <div className="stat-label">Total de arcas</div>
+          </div>
+        </div>
+      </div>
+
+      <div className="add-fridge-row">
+        <AddClientForm onCreated={loadClients} />
+      </div>
+
+      {error && <p className="error-text">{error}</p>}
+
+      {clients === null && !error && <p className="light-sub">A carregar clientes…</p>}
+      {clients && clients.length === 0 && !error && <p>Ainda não existem clientes.</p>}
+
+      {clients &&
+        clients.map((client) => {
+          const isOpen = openId === client.id;
+          return (
+            <section key={client.id} className="client-row">
+              <div className="client-summary">
+                <div className="client-info">
+                  <h3>{client.name}</h3>
+                  <p className="light-sub">
+                    {client.device_count} {Number(client.device_count) === 1 ? 'arca' : 'arcas'} ·{' '}
+                    {client.whatsapp_number || 'sem WhatsApp'} · {timeAgo(client.last_seen_at)}
+                  </p>
+                </div>
+                <button
+                  className="ghost-button"
+                  onClick={() => setOpenId(isOpen ? null : client.id)}
+                >
+                  {isOpen ? 'Fechar' : 'Ver arcas & leituras'}
+                </button>
+              </div>
+              {isOpen && <ClientDetail client={client} />}
+            </section>
+          );
+        })}
+    </div>
+  );
+}

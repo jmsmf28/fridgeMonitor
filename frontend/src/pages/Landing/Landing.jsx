@@ -38,9 +38,14 @@ export default function Landing() {
           <span className="lp-brandstrong">❄️</span> Fridge
           <span className="lp-brandstrong">Monitor</span>
         </span>
-        <Link className="lp-cta-link" to="/login">
-          {t.navCta}
-        </Link>
+        <div className="lp-nav-links">
+          <a className="lp-nav-link" href="#contacto">
+            {t.contactNav}
+          </a>
+          <Link className="lp-cta-link" to="/login">
+            {t.navCta}
+          </Link>
+        </div>
       </nav>
 
       {/* Hero 3D */}
@@ -92,6 +97,23 @@ export default function Landing() {
               <h3>{s.title}</h3>
               <p>{s.text}</p>
             </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Contacto */}
+      <section className="lp-section lp-contact" id="contacto">
+        <div className="lp-section-head">
+          <h2>{t.contactTitle}</h2>
+          <p>{t.contactSub}</p>
+        </div>
+        <div className="lp-contact-grid">
+          {t.contactItems.map((c) => (
+            <article key={c.label} className="lp-contact-card">
+              <span className="lp-contact-icon">{c.icon}</span>
+              <h3>{c.label}</h3>
+              <p>{c.value}</p>
+            </article>
           ))}
         </div>
       </section>

@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { api, clearToken } from '../api';
+import { useNavigate, Link } from 'react-router-dom';
+import { api, clearToken, isAdmin } from '../api';
 import TemperatureChart from './TemperatureChart';
 import AddFridgeForm from './AddFridgeForm';
 import WhatsAppSettings from './WhatsAppSettings';
@@ -128,6 +128,9 @@ export default function Dashboard() {
             ↻ Atualizar
           </button>
           <WhatsAppSettings />
+          {isAdmin() && (
+            <Link className="ghost-button" to="/admin">🛠 Painel Admin</Link>
+          )}
           <button className="ghost-button" onClick={handleLogout}>Sair</button>
         </div>
       </header>

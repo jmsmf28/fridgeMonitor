@@ -375,6 +375,31 @@ a { color: inherit; }
 .whatsapp-actions { display: flex; gap: 0.5rem; margin-top: 0.9rem; }
 .whatsapp-actions .ghost-button:last-child { margin-left: auto; }
 
+/* ---------- Painel de admin ---------- */
+.client-row {
+  background: var(--surface);
+  border: 1px solid var(--ice-line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  padding: 1rem 1.2rem;
+  margin-bottom: 0.9rem;
+}
+.client-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.client-info h3 { margin: 0 0 0.2rem; font-size: 1.05rem; color: var(--navy); }
+.client-info .light-sub { margin: 0; font-size: 0.85rem; }
+
+.admin-devices {
+  margin-top: 1.1rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--ice-line);
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 720px) {
   .dashboard-header { flex-direction: column; align-items: flex-start; }

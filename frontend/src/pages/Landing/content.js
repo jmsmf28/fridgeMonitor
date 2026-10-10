@@ -6,6 +6,7 @@ import { useState } from "react";
 export const LANG = {
   "pt-PT": {
     navCta: "Entrar",
+    contactNav: "Contacto",
     heroBadge: "Conformidade HACCP",
     heroTitle:
       "Monitoriza a temperatura das tuas arcas frigoríficas em tempo real",
@@ -54,6 +55,13 @@ export const LANG = {
         text: "Vês tudo em tempo real e recebes alertas de WhatsApp quando algo sai do normal.",
       },
     ],
+    contactTitle: "Fala connosco",
+    contactSub: "Dúvidas, orçamentos ou ajuda com a instalação? Estamos aqui.",
+    contactItems: [
+      { icon: "✉️", label: "Email", value: "geral@fridgemonitor.pt" },
+      { icon: "📱", label: "WhatsApp", value: "+351 926 415 585" },
+      { icon: "📍", label: "Morada", value: "Lisboa, Portugal" },
+    ],
     ctaTitle: "Pronto para começar?",
     ctaSub: "Cria a tua conta e regista a primeira arca em minutos.",
     ctaButton: "Criar conta",
@@ -62,6 +70,7 @@ export const LANG = {
   },
   en: {
     navCta: "Log in",
+    contactNav: "Contact",
     heroBadge: "HACCP compliance",
     heroTitle: "Monitor your fridge temperatures in real time",
     heroSub:
@@ -108,6 +117,13 @@ export const LANG = {
         title: "Dashboard and alerts",
         text: "See everything in real time and get WhatsApp alerts when something is off.",
       },
+    ],
+    contactTitle: "Get in touch",
+    contactSub: "Questions, quotes or installation help? We're here.",
+    contactItems: [
+      { icon: "✉️", label: "Email", value: "geral@fridgemonitor.pt" },
+      { icon: "📱", label: "WhatsApp", value: "+351 926 415 585" },
+      { icon: "📍", label: "Address", value: "Lisbon, Portugal" },
     ],
     ctaTitle: "Ready to get started?",
     ctaSub: "Create your account and register your first fridge in minutes.",
