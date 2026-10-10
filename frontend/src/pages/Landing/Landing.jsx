@@ -118,17 +118,6 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* CTA final */}
-      <section className="lp-section">
-        <div className="lp-cta">
-          <h2>{t.ctaTitle}</h2>
-          <p>{t.ctaSub}</p>
-          <Link className="lp-hero-cta" to="/login">
-            {t.ctaButton} →
-          </Link>
-        </div>
-      </section>
-
       <footer className="lp-footer">
         {t.footer} · © {year}
       </footer>
