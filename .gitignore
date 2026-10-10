@@ -1,0 +1,23 @@
+# Dependências
+node_modules/
+
+# Segredos — NUNCA commit .env (só o .env.example de exemplo)
+.env
+backend/.env
+frontend/.env
+
+# Builds
+dist/
+build/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Sistema
+.DS_Store
+Thumbs.db
+
+# IDEs
+.idea/
+.vscode/
