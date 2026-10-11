@@ -27,3 +27,13 @@ export function scopeToOwnRestaurant(req, res, next) {
   }
   next();
 }
+
+// Garante que o utilizador é administrador (is_admin no payload do JWT).
+// Usar assim: router.use(requireAuth, requireAdmin) — requireAuth já
+// popula req.user a partir do token.
+export function requireAdmin(req, res, next) {
+  if (!req.user || !req.user.isAdmin) {
+    return res.status(403).json({ error: 'Sem permissão de administrador.' });
+  }
+  next();
+}

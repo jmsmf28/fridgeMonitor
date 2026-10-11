@@ -3,8 +3,15 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { pool } from '../db.js';
 import { loginLimiter } from '../middleware/rateLimiter.js';
+import { sendMail, verificationEmail, passwordResetEmail, demoCredentialsEmail } from '../services/email.js';
+import { signEmailVerification, verifyEmailToken, signPasswordReset, verifyPasswordResetToken } from '../services/tokens.js';
+import { frontendUrl } from '../services/stripe.js';
+import { provisionDemo } from '../services/demo.js';
 
 const router = express.Router();
+
+// Todo o registo self-service começa com este período de teste (sem cartão).
+const TRIAL_DAYS = 14;
 
 router.post('/login', loginLimiter, async (req, res) => {
   const { email, password } = req.body;
@@ -15,7 +22,7 @@ router.post('/login', loginLimiter, async (req, res) => {
 
   try {
     const result = await pool.query(
-      'SELECT id, restaurant_id, email, password_hash, role FROM users WHERE email = $1',
+      'SELECT id, restaurant_id, email, password_hash, role, is_admin, email_verified FROM users WHERE email = $1',
       [email.toLowerCase().trim()]
     );
 
@@ -29,15 +36,31 @@ router.post('/login', loginLimiter, async (req, res) => {
     const passwordMatches = await bcrypt.compare(password, user.password_hash);
     if (!passwordMatches) return invalidCredsResponse();
 
+    // Conta self-service cujo email ainda não foi confirmado: não deixa entrar.
+    // (Contas pré-existentes foram marcadas como verificadas na migração.)
+    if (!user.email_verified) {
+      return res.status(403).json({
+        error: 'Confirma o teu email antes de entrar. Verifica a caixa de entrada.',
+        code: 'EMAIL_NOT_VERIFIED',
+      });
+    }
+
     const token = jwt.sign(
-      { userId: user.id, restaurantId: user.restaurant_id, role: user.role },
+      { userId: user.id, restaurantId: user.restaurant_id, role: user.role, isAdmin: user.is_admin },
       process.env.JWT_SECRET,
       { expiresIn: process.env.JWT_EXPIRES_IN || '8h' }
     );
 
     res.json({
       token,
-      user: { id: user.id, email: user.email, restaurantId: user.restaurant_id, role: user.role },
+      user: {
+        id: user.id,
+        email: user.email,
+        restaurantId: user.restaurant_id,
+        role: user.role,
+        isAdmin: user.is_admin,
+        emailVerified: user.email_verified,
+      },
     });
   } catch (err) {
     console.error(err);
@@ -45,7 +68,8 @@ router.post('/login', loginLimiter, async (req, res) => {
   }
 });
 
-// Registo simples — em produção considera restringir isto (convite/admin only)
+// Registo self-service: cria restaurante + dono, envia email de confirmação.
+// Não devolve token — o utilizador tem de confirmar o email antes de entrar.
 router.post('/register', loginLimiter, async (req, res) => {
   const { email, password, restaurantName } = req.body;
 
@@ -60,22 +84,37 @@ router.post('/register', loginLimiter, async (req, res) => {
   try {
     await client.query('BEGIN');
 
+    // O restaurante nasce em período de teste; ao fim de TRIAL_DAYS o acesso
+    // aos dados fica bloqueado (402) até haver subscrição ativa — ver
+    // middleware/subscription.js.
     const restaurantResult = await client.query(
-      'INSERT INTO restaurants (name) VALUES ($1) RETURNING id',
-      [restaurantName]
+      `INSERT INTO restaurants (name, subscription_status, current_period_end)
+       VALUES ($1, 'trialing', NOW() + ($2 || ' days')::interval) RETURNING id`,
+      [restaurantName.trim(), String(TRIAL_DAYS)]
     );
     const restaurantId = restaurantResult.rows[0].id;
 
     const passwordHash = await bcrypt.hash(password, 12);
 
     const userResult = await client.query(
-      `INSERT INTO users (restaurant_id, email, password_hash, role)
-       VALUES ($1, $2, $3, 'owner') RETURNING id, email`,
+      `INSERT INTO users (restaurant_id, email, password_hash, role, email_verified)
+       VALUES ($1, $2, $3, 'owner', FALSE) RETURNING id, email`,
       [restaurantId, email.toLowerCase().trim(), passwordHash]
     );
 
     await client.query('COMMIT');
-    res.status(201).json({ user: userResult.rows[0], restaurantId });
+
+    // Envia o email de confirmação (falha suave: a conta já existe).
+    try {
+      const token = signEmailVerification(userResult.rows[0]);
+      const link = `${frontendUrl()}/verify-email?token=${token}`;
+      const { subject, text } = verificationEmail(link);
+      await sendMail({ to: userResult.rows[0].email, subject, text });
+    } catch (mailErr) {
+      console.error('[auth] falha a enviar o email de verificação:', mailErr);
+    }
+
+    res.status(201).json({ pending: true, email: userResult.rows[0].email });
   } catch (err) {
     await client.query('ROLLBACK');
     if (err.code === '23505') {
@@ -85,6 +124,115 @@ router.post('/register', loginLimiter, async (req, res) => {
     res.status(500).json({ error: 'Erro interno.' });
   } finally {
     client.release();
+  }
+});
+
+// Confirma o email a partir do token do link.
+router.post('/verify-email', async (req, res) => {
+  const { token } = req.body;
+  if (!token) return res.status(400).json({ error: 'Token em falta.' });
+
+  try {
+    const payload = verifyEmailToken(token);
+    const result = await pool.query(
+      'UPDATE users SET email_verified = TRUE WHERE id = $1 RETURNING id',
+      [payload.userId]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Conta não encontrada.' });
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    // jwt lança para tokens expirados/adulterados; um `purpose` errado não conta.
+    return res.status(400).json({ error: 'Link de confirmação inválido ou expirado.' });
+  }
+});
+
+// Pede a reposição de password. Responde sempre 200 (não revela se o email existe).
+router.post('/forgot-password', loginLimiter, async (req, res) => {
+  const { email } = req.body;
+  if (!email) return res.status(400).json({ error: 'Email é obrigatório.' });
+
+  try {
+    const result = await pool.query(
+      'SELECT id, email, password_hash FROM users WHERE email = $1',
+      [email.toLowerCase().trim()]
+    );
+
+    if (result.rows.length > 0) {
+      const user = result.rows[0];
+      const token = signPasswordReset(user);
+      const link = `${frontendUrl()}/reset-password?token=${token}`;
+      const { subject, text } = passwordResetEmail(link);
+      await sendMail({ to: user.email, subject, text });
+    }
+
+    res.json({ ok: true, message: 'Se o email existir, enviámos instruções.' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Erro interno.' });
+  }
+});
+
+// Define a nova password a partir do token do link (uso único).
+router.post('/reset-password', async (req, res) => {
+  const { token, password } = req.body;
+  if (!token || !password) return res.status(400).json({ error: 'Campos em falta.' });
+  if (password.length < 8) {
+    return res.status(400).json({ error: 'A password deve ter pelo menos 8 caracteres.' });
+  }
+
+  try {
+    // O userId do token é apenas usado para localizar a linha (a verificação
+    // real — assinatura, propósito e fingerprint — acontece a seguir).
+    const decoded = jwt.decode(token) || {};
+    const userRow = await pool.query('SELECT id, password_hash FROM users WHERE id = $1', [
+      decoded.userId ?? 0,
+    ]);
+    if (userRow.rows.length === 0) {
+      return res.status(400).json({ error: 'Link inválido ou expirado.' });
+    }
+
+    // Valida o token contra o hash ATUAL — depois de mudar a password, o
+    // fingerprint muda e o token fica inutilizável (uso único).
+    verifyPasswordResetToken(token, userRow.rows[0].password_hash);
+
+    const passwordHash = await bcrypt.hash(password, 12);
+    await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
+      passwordHash,
+      userRow.rows[0].id,
+    ]);
+
+    res.json({ ok: true });
+  } catch (err) {
+    return res.status(400).json({ error: 'Link inválido, expirado ou já utilizado.' });
+  }
+});
+
+// Cria uma conta de demonstração (14 dias, sem cartão) e envia as credenciais.
+router.post('/demo', loginLimiter, async (req, res) => {
+  const toEmail = (req.body?.email || '').toLowerCase().trim();
+  if (!toEmail) return res.status(400).json({ error: 'Indica um email para receberes o acesso.' });
+
+  try {
+    const demo = await provisionDemo();
+    const { subject, text } = demoCredentialsEmail(
+      demo.email,
+      demo.password,
+      `${frontendUrl()}/login`
+    );
+    await sendMail({ to: toEmail, subject, text });
+
+    // Sem SMTP configurado, devolvemos as credenciais diretamente para não
+    // bloquear o teste em desenvolvimento.
+    const devFallback = !process.env.SMTP_HOST
+      ? { email: demo.email, password: demo.password }
+      : undefined;
+
+    res.status(201).json({ ok: true, expiresAt: demo.expiresAt, ...(devFallback ? { demo: devFallback } : {}) });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Não foi possível criar a demonstração.' });
   }
 });
 

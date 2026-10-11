@@ -2,9 +2,12 @@ import express from 'express';
 import crypto from 'crypto';
 import { pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
+import { requireActiveSubscription } from '../middleware/subscription.js';
+import { pairingLimiter } from '../middleware/rateLimiter.js';
+import { normalizePairingCode } from '../services/pairing.js';
 
 const router = express.Router();
-router.use(requireAuth);
+router.use(requireAuth, requireActiveSubscription);
 
 // Lista as arcas do restaurante do utilizador autenticado
 router.get('/', async (req, res) => {
@@ -16,7 +19,63 @@ router.get('/', async (req, res) => {
   res.json(result.rows);
 });
 
-// Regista uma nova arca e gera um device_token único.
+// POST /api/devices/claim — emparelha uma arca pré-provisionada com o
+// restaurante do utilizador autenticado, usando o código da etiqueta.
+// O firmware vem de fábrica com o seu device_token; o dono só introduz o
+// código e dá um nome. A operação é atómica e o código é consumido.
+router.post('/claim', pairingLimiter, async (req, res) => {
+  const { pairingCode, name, deviceType, minTemp, maxTemp } = req.body;
+
+  const code = normalizePairingCode(pairingCode);
+  if (!code) {
+    return res.status(400).json({ error: 'Introduz o código de emparelhamento.' });
+  }
+
+  const type = deviceType === 'freezer' ? 'freezer' : 'refrigeration';
+  const haccpDefaults = type === 'freezer' ? { min: -30, max: -18 } : { min: 0, max: 5 };
+  const finalMin = minTemp !== undefined && minTemp !== '' ? Number(minTemp) : haccpDefaults.min;
+  const finalMax = maxTemp !== undefined && maxTemp !== '' ? Number(maxTemp) : haccpDefaults.max;
+
+  if (!Number.isFinite(finalMin) || !Number.isFinite(finalMax)) {
+    return res.status(400).json({ error: 'Temperaturas mínima/máxima têm de ser números válidos.' });
+  }
+  if (finalMin >= finalMax) {
+    return res.status(400).json({ error: 'A temperatura mínima tem de ser menor que a máxima.' });
+  }
+
+  // Evita emparelhar a MESMA arca duas vezes (ex: dono a clicar duas vezes,
+  // ou duas pessoas com o mesmo código): o UPDATE só afeta a linha se ainda
+  // não tiver dono, por isso o segundo pedido não encontra nada.
+  // Se o dono não der nome, usa um genérico — nunca a etiqueta interna de
+  // fábrica, que não lhe diz respeito.
+  try {
+    const result = await pool.query(
+      `UPDATE devices
+       SET restaurant_id = $1, claimed_at = NOW(), pairing_code = NULL,
+           name = COALESCE(NULLIF($2, ''), 'Arca'),
+           device_type = $3, min_temp = $4, max_temp = $5
+       WHERE pairing_code = $6 AND restaurant_id IS NULL
+       RETURNING id, name, device_type, min_temp, max_temp`,
+      [req.user.restaurantId, name ? name.trim() : '', type, finalMin, finalMax, code]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        error: 'Código de emparelhamento inválido ou já utilizado.',
+      });
+    }
+
+    res.status(201).json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Erro interno.' });
+  }
+});
+
+// POST /api/devices — método legado: cria uma arca JÁ pertencente ao
+// restaurante e devolve o device_token. Útil para instalações antigas/manuais
+// (ex: firmware que ainda não foi provisionado de fábrica). O fluxo novo é o
+// de emparelhamento (POST /api/devices/claim) com arcas pré-provisionadas.
 // O token só é mostrado UMA vez aqui — o dono deve copiá-lo para o firmware do ESP32.
 router.post('/', async (req, res) => {
   const { name, deviceType, minTemp, maxTemp } = req.body;

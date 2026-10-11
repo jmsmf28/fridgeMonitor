@@ -1,13 +1,14 @@
 import express from 'express';
 import { pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
+import { requireActiveSubscription } from '../middleware/subscription.js';
 import { apiLimiter } from '../middleware/rateLimiter.js';
 import { streamHaccpReport } from '../services/pdfReport.js';
 
 const router = express.Router();
 
 // GET /api/devices/:deviceId/report/pdf?month=9&year=2026
-router.get('/devices/:deviceId/report/pdf', apiLimiter, requireAuth, async (req, res) => {
+router.get('/devices/:deviceId/report/pdf', apiLimiter, requireAuth, requireActiveSubscription, async (req, res) => {
   const { deviceId } = req.params;
   const now = new Date();
   const month = Number(req.query.month) || now.getMonth() + 1;

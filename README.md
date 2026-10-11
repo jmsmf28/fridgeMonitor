@@ -34,6 +34,140 @@ psql temp_monitor -f backend/src/models/migration_001_haccp_whatsapp.sql
 & "C:\Programas\PostgreSQL\18\bin\psql.exe" -U postgres -d temp_monitor -f backend/src/models/migration_001_haccp_whatsapp.sql
 ```
 
+### Painel de Admin
+
+O **admin é um super-utilizador**: não é dono de nenhum restaurante nem tem arcas
+próprias — administra os clientes da aplicação sem ser um cliente. Por isso o
+`users.restaurant_id` fica a `NULL` para a conta de admin.
+
+Para acederes ao **painel de admin** (ver todos os clientes, criar clientes e arcas), aplica as duas migrações e marca o teu utilizador como admin:
+
+```bash
+psql temp_monitor -f backend/src/models/migration_002_admin.sql
+psql temp_monitor -f backend/src/models/migration_003_admin_no_restaurant.sql
+psql temp_monitor -c "UPDATE users SET is_admin=TRUE, restaurant_id=NULL WHERE email='<o-teu-email>';"
+```
+
+Para o **emparelhamento de arcas** (ver secção 3), aplica também:
+
+```bash
+psql temp_monitor -f backend/src/models/migration_004_device_pairing.sql
+```
+
+> A `migration_003` torna `users.restaurant_id` opcional (NULL = utilizador de
+> administração). Se já tinhas criado o admin com um restaurante, o `UPDATE`
+> acima desliga-o desse restaurante — podes depois apagar o restaurante
+> placeholder se ele não tiver arcas.
+
+Para o **auto-registo + subscrições** (ver secção 2.1), aplica:
+
+```bash
+psql temp_monitor -f backend/src/models/migration_005_subscriptions.sql
+psql temp_monitor -f backend/src/models/migration_006_email_verification.sql
+```
+
+Depois, ao entrar com essa conta, vais direto para o **Painel de Admin** (rota `/admin`).
+Só administradores conseguem aceder — a API rejeita os restantes com `403`.
+
+### 2.1 Auto-registo, confirmação de email e subscrições
+
+O cliente pode criar a conta sozinho (`/register` no frontend ou `POST /api/auth/register`).
+O registo cria o restaurante e o dono, mas **não devolve token**: a conta fica
+*pendente* até o email ser confirmado. Envia-se um link de confirmação
+(`/verify-email?token=…`, válido 24 h) e o login responde `403 EMAIL_NOT_VERIFIED`
+enquanto isso não acontecer. Contas anteriores a esta migração ficam marcadas como
+verificadas (grandfathering), para não bloquear acessos existentes.
+
+```bash
+# Registo — devolve { "pending": true } (sem token)
+curl -X POST http://localhost:3000/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"dono@restaurante.pt","password":"passwordForte123","restaurantName":"O Tasco"}'
+
+# Login (só depois de confirmar o email)
+curl -X POST http://localhost:3000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"dono@restaurante.pt","password":"passwordForte123"}'
+```
+
+**Recuperação de password:** `POST /api/auth/forgot-password` envia um link
+(`/reset-password?token=…`, válido 1 h) e responde sempre `200` — não revela se o
+email existe. O token fica inutilizável depois de usado (fica ligado ao hash
+atual da password).
+
+**Modo demonstração:** `POST /api/auth/demo` cria um restaurante de exemplo com
+duas arcas e leituras simuladas, válido 14 dias e sem cartão, e envia as
+credenciais por email. No frontend, a rota `/demo` faz isto. Sem SMTP
+configurado, o backend devolve as credenciais na própria resposta (só em
+desenvolvimento), para não bloquear o teste.
+
+**Faturação (Stripe).** O estado da subscrição vive em `restaurants`
+(`stripe_customer_id`, `stripe_subscription_id`, `subscription_status`,
+`current_period_end`):
+
+| Endpoint | Efeito |
+| --- | --- |
+| `GET /api/billing/status` | Estado legível (`active`, `isDemo`, `currentPeriodEnd`) do restaurante do utilizador |
+| `POST /api/billing/checkout` | Devolve o URL do Checkout Session da subscrição |
+| `POST /api/billing/portal` | Devolve o URL do Billing Portal (gerir/cancelar) |
+| `POST /api/billing/webhook` | Eventos do Stripe (montado com corpo cru, **antes** do `express.json`) |
+
+Para ativar, preenche no `.env`:
+
+```
+STRIPE_SECRET_KEY=sk_live_...   # ou sk_test_... em desenvolvimento
+STRIPE_PRICE_ID=price_...       # preço do plano (mensal/anual)
+STRIPE_WEBHOOK_SECRET=whsec_... # endpoint /api/billing/webhook
+```
+
+Em desenvolvimento, encaminha os eventos com a CLI do Stripe:
+
+```bash
+stripe listen --forward-to localhost:3000/api/billing/webhook
+```
+
+Sem `STRIPE_SECRET_KEY`, o pagamento fica desativado (`GET /status` responde
+`configured:false`, checkout/portal respondem `503`) e a app continua funcional —
+útil em desenvolvimento e enquanto não há cobrança a clientes.
+
+**Período de teste e bloqueio de acesso.** Cada registo novo começa em
+`trialing` durante 14 dias. Quando o período termina (ou um pagamento falha), as
+rotas de dados do dono respondem **`402 SUBSCRIPTION_INACTIVE`** e o frontend
+mostra o ecrã de ativação em vez do dashboard. A **ingestão de leituras
+(`POST /api/readings`) continua sempre a funcionar** — assim não há buracos no
+registo HACCP do cliente, e o histórico completo aparece assim que ele retoma a
+subscrição. O bloqueio só se aplica quando o Stripe está configurado (sem
+chaves, não há forma de pagar e o acesso fica aberto). Contas `admin` e
+`status IS NULL` (clientes anteriores à faturação) não são afetadas.
+
+Teste rápido do fluxo completo (com o backend a correr):
+
+```bash
+cd backend
+node scripts/smoke-selfservice.mjs
+```
+
+Cria conta, confirma o bloqueio sem verificação, valida o email, testa
+`forgot-password`, cria uma demonstração e confirma os endpoints de billing —
+apagando os dados de teste no fim.
+
+### Email transacional (SMTP)
+
+Confirmação de conta, reposição de password e credenciais de demonstração usam
+SMTP. Configura no `.env`:
+
+```
+SMTP_HOST=smtp.teu-provedor.pt
+SMTP_PORT=587
+SMTP_SECURE=false            # true para porta 465
+SMTP_USER=no-reply@teurestaurante.pt
+SMTP_PASS=...
+SMTP_FROM="FridgeMonitor <no-reply@teurestaurante.pt>"
+```
+
+Sem `SMTP_HOST`, os emails são escritos no log da consola em vez de enviados —
+conveniente para desenvolver localmente sem provedor.
+
 ### Configurar alertas por WhatsApp (Twilio)
 
 1. Cria uma conta gratuita em [twilio.com](https://www.twilio.com) e ativa o **WhatsApp Sandbox** em Messaging → Try it out → Send a WhatsApp message (para testes; para produção precisas de aprovação do número comercial).
@@ -47,15 +181,7 @@ psql temp_monitor -f backend/src/models/migration_001_haccp_whatsapp.sql
 4. No frontend, no botão **"📱 Alertas WhatsApp"** do dashboard, guarda o número do restaurante no formato internacional (ex: `+351912345678`).
 5. Sem estas variáveis configuradas, o sistema continua a funcionar normalmente — só regista o aviso na consola do backend em vez de enviar a mensagem.
 
-Cria a primeira conta e restaurante:
-
-```bash
-curl -X POST http://localhost:3000/api/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"email":"dono@restaurante.pt","password":"passwordForte123","restaurantName":"O Tasco"}'
-```
-
-Autentica-te e regista a primeira arca (usa o token JWT devolvido pelo login):
+Autentica-te e regista a primeira arca (usa o token JWT devolvido pelo login — depois de confirmares o email, no caso de contas self-service):
 
 ```bash
 curl -X POST http://localhost:3000/api/devices \
@@ -69,10 +195,20 @@ Guarda o `device_token` devolvido — vai para o firmware do ESP32.
 ## 3. Firmware ESP32
 
 1. Abre `firmware/esp32_sensor.ino` no Arduino IDE.
-2. Instala as bibliotecas: `OneWire`, `DallasTemperature`, `ArduinoJson`.
-3. Preenche `WIFI_SSID`, `WIFI_PASSWORD`, `SERVER_HOST` e `DEVICE_TOKEN` (o token gerado no passo anterior).
+2. Instala as bibliotecas: `WiFiManager`, `OneWire`, `DallasTemperature`, `ArduinoJson`.
+3. Preenche `SERVER_HOST` e `DEVICE_TOKEN` (o token de fábrica gerado no painel de admin). **O WiFi não se define no código** — o dono configura-o no primeiro arranque através do portal "FridgeMonitor-Setup".
 4. Cola o certificado raiz Let's Encrypt (ISRG Root X1) em `ROOT_CA`.
 5. Faz upload para o ESP32. Confere no Serial Monitor que as leituras estão a ser enviadas.
+
+### Emparelhamento de arcas (auto-instalação pelo cliente)
+
+O fluxo de fábrica separa o **segredo do dispositivo** do **código do cliente**:
+
+- No painel de admin, "Provisionar arca (fábrica)" gera um `device_token` (grava-se no firmware) e um `pairing_code` curto (imprime-se na etiqueta do equipamento). A arca fica sem dono.
+- O cliente recebe a arca, liga-a (configura o WiFi pelo portal), e introduz o **código da etiqueta** no dashboard em "🔗 Emparelhar arca". A arca passa a ser dele.
+- O `device_token` nunca chega ao cliente — o código de emparelhamento é consumido no emparelhamento (uso único).
+
+Enquanto uma arca não estiver emparelhada, as leituras que envia são recebidas mas ignoradas (HTTP `409`), e não geram dados nem alertas.
 
 ## 4. Frontend
 
@@ -83,7 +219,17 @@ echo "VITE_API_URL=http://localhost:3000" > .env
 npm run dev
 ```
 
-Acede a `http://localhost:5173`, faz login e vê as arcas.
+Acede a `http://localhost:5173`. A landing tem as entradas para o novo fluxo
+self-service:
+
+- **Experimentar demonstração** (`/demo`) — cria uma conta de exemplo de 14 dias.
+- **Criar conta** (`/register`) — registo normal, com confirmação de email.
+- **Login** (`/login`) — com ligações para *criar conta*, *recuperar password* e *demonstração*.
+- `/verify-email`, `/forgot-password` e `/reset-password` — páginas dos links enviados por email.
+
+Já autenticado, o dashboard mostra a faixa de **Subscrição** (estado + botões
+*Ativar subscrição* / *Gerir subscrição*), que só aparece quando o Stripe está
+configurado no backend.
 
 ## 5. Deploy em produção (resumo)
 

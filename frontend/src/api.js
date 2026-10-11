@@ -14,6 +14,12 @@ export function setToken(token) {
 
 export function clearToken() {
   sessionStorage.removeItem("token");
+  sessionStorage.removeItem("isAdmin");
+}
+
+// True se o utilizador autenticado é administrador (definido no login).
+export function isAdmin() {
+  return sessionStorage.getItem("isAdmin") === "1";
 }
 
 async function request(path, options = {}) {
@@ -33,8 +39,24 @@ async function request(path, options = {}) {
     return;
   }
 
+  // 402 = subscrição inativa (o backend usa Payment Required de propósito para
+  // não colidir com o 401 do re-login). Sinaliza à UI sem forçar logout.
+  if (res.status === 402) {
+    const data = await res.json().catch(() => ({}));
+    const err = new Error(data.error || "Subscrição inativa.");
+    err.code = data.code || "SUBSCRIPTION_INACTIVE";
+    err.subscription = data;
+    throw err;
+  }
+
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Erro no pedido.");
+  if (!res.ok) {
+    // Preserva o `code` do backend (ex.: EMAIL_NOT_VERIFIED) para a UI poder
+    // reagir de forma específica sem comparar strings de mensagem.
+    const err = new Error(data.error || "Erro no pedido.");
+    if (data.code) err.code = data.code;
+    throw err;
+  }
   return data;
 }
 
@@ -51,10 +73,37 @@ export const api = {
       body: JSON.stringify({ email, password, restaurantName }),
     }),
 
+  verifyEmail: (token) =>
+    request("/api/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) }),
+
+  forgotPassword: (email) =>
+    request("/api/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) }),
+
+  resetPassword: (token, password) =>
+    request("/api/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ token, password }),
+    }),
+
+  // Cria uma conta de demonstração (14 dias) e envia as credenciais por email.
+  createDemo: (email) =>
+    request("/api/auth/demo", { method: "POST", body: JSON.stringify({ email }) }),
+
+  // ---- Faturação (Stripe) ----
+  billingStatus: () => request("/api/billing/status"),
+
+  billingCheckout: () => request("/api/billing/checkout", { method: "POST" }),
+
+  billingPortal: () => request("/api/billing/portal", { method: "POST" }),
+
   getDevices: () => request("/api/devices"),
 
   createDevice: (payload) =>
     request("/api/devices", { method: "POST", body: JSON.stringify(payload) }),
+
+  // Emparelha uma arca pré-provisionada com o código da etiqueta.
+  claimDevice: (payload) =>
+    request("/api/devices/claim", { method: "POST", body: JSON.stringify(payload) }),
 
   getLogs: (deviceId, limit = 100) =>
     request(`/api/devices/${deviceId}/logs?limit=${limit}`),
@@ -66,6 +115,29 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ whatsappNumber }),
     }),
+
+  // ---- Painel de admin ----
+  listClients: () => request("/api/admin/clients"),
+
+  createClient: (payload) =>
+    request("/api/admin/clients", { method: "POST", body: JSON.stringify(payload) }),
+
+  adminDevices: (restaurantId) => request(`/api/admin/clients/${restaurantId}/devices`),
+
+  adminCreateDevice: (restaurantId, payload) =>
+    request(`/api/admin/clients/${restaurantId}/devices`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  adminLogs: (restaurantId, deviceId, limit = 100) =>
+    request(`/api/admin/clients/${restaurantId}/devices/${deviceId}/logs?limit=${limit}`),
+
+  // Provisionar arcas sem dono (fábrica) e listar as por emparelhar.
+  adminProvisionDevice: (payload) =>
+    request("/api/admin/devices", { method: "POST", body: JSON.stringify(payload) }),
+
+  adminUnclaimedDevices: () => request("/api/admin/devices/unclaimed"),
 
   // Devolve um Blob (PDF), não JSON — não pode passar por request().
   async downloadDeviceReport(deviceId, month, year) {

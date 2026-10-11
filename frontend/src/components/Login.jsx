@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, setToken } from '../api';
+import AuthShell from './AuthShell';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -16,7 +17,13 @@ export default function Login() {
     try {
       const data = await api.login(email, password);
       setToken(data.token);
-      navigate('/dashboard');
+      // Guarda a flag de admin para gate do painel de admin (só isto — nunca
+      // a usar como autorização real; a autorização é sempre validada no backend).
+      const admin = Boolean(data.user?.isAdmin);
+      sessionStorage.setItem('isAdmin', admin ? '1' : '');
+      // O admin é um super-utilizador sem restaurante nem arcas: entra direto
+      // no painel de administração, não no dashboard de dono.
+      navigate(admin ? '/admin' : '/dashboard');
     } catch (err) {
       setError(err.message);
     } finally {
@@ -25,11 +32,8 @@ export default function Login() {
   }
 
   return (
-    <div className="auth-screen">
-      <form className="auth-card" onSubmit={handleSubmit}>
-        <h1>Registo de Temperaturas</h1>
-        <p className="subtitle">Entra para veres as arcas do teu restaurante</p>
-
+    <AuthShell title="Registo de Temperaturas" subtitle="Entra para veres as arcas do teu restaurante">
+      <form onSubmit={handleSubmit}>
         <label htmlFor="email">Email</label>
         <input
           id="email"
@@ -52,10 +56,16 @@ export default function Login() {
 
         {error && <p className="error-text">{error}</p>}
 
-        <button type="submit" disabled={loading}>
+        <button type="submit" className="primary-button" disabled={loading}>
           {loading ? 'A entrar…' : 'Entrar'}
         </button>
       </form>
-    </div>
+
+      <div className="auth-links">
+        <Link to="/register">Criar conta</Link>
+        <Link className="muted-link" to="/forgot-password">Esqueci a password</Link>
+        <Link className="muted-link" to="/demo">Ver demonstração</Link>
+      </div>
+    </AuthShell>
   );
 }

@@ -1,9 +1,10 @@
 import express from 'express';
 import { pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
+import { requireActiveSubscription } from '../middleware/subscription.js';
 
 const router = express.Router();
-router.use(requireAuth);
+router.use(requireAuth, requireActiveSubscription);
 
 router.get('/', async (req, res) => {
   const result = await pool.query(

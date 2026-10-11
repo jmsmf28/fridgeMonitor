@@ -1,13 +1,24 @@
 /*
-  ESP32 - Sensor de Temperatura para Arca Frigorífica
-  ----------------------------------------------------
-  - Lê temperatura de um sensor (ex: DS18B20)
+  ESP32 - Sensor de Temperatura para Arca Frigorífica (firmware de fábrica)
+  ------------------------------------------------------------------------
+  - Lê temperatura de um sensor DS18B20
   - Envia via HTTPS (TLS) para o backend, autenticado por DEVICE_TOKEN único
-  - Cada arca tem o SEU PRÓPRIO device_token, gerado no backend
-    (Definições > Dispositivos), para que um sensor comprometido
-    não comprometa os outros.
+  - Configuração do WiFi pelo DONO, sem Arduino IDE: no primeiro arranque o
+    dispositivo cria uma rede "FridgeMonitor-Setup"; o dono liga-se a essa
+    rede no telemóvel, escolhe a sua WiFi e introduz a password (captive
+    portal do WiFiManager). A partir daí liga-se sozinho.
+
+  Como se fabrica/provisiona (feito UMA vez por dispositivo, na fábrica):
+  - Grava DEVICE_TOKEN com o valor devolvido pelo painel de admin
+    (POST /api/admin/devices). Esse token É o segredo do dispositivo.
+  - Imprime o pairing_code devolvido pelo mesmo endpoint numa etiqueta
+    colada ao equipamento. É esse código que o dono introduz no dashboard
+    para "reclamar" a arca — o token nunca chega ao cliente.
+  - NÃO é preciso recompilar nada por cliente: o mesmo firmware serve todos
+    (o WiFi é configurado pelo dono no arranque).
 
   Bibliotecas necessárias (Library Manager do Arduino IDE):
+  - WiFiManager  (tzapu/WiFiManager)
   - OneWire
   - DallasTemperature
   - ArduinoJson
@@ -16,21 +27,24 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
+#include <WiFiManager.h>   // captive portal para configurar o WiFi sem IDE
 #include <ArduinoJson.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
 
-// ---------- CONFIGURAÇÃO (por dispositivo) ----------
-const char* WIFI_SSID     = "NOME_DA_REDE_WIFI";
-const char* WIFI_PASSWORD = "PASSWORD_WIFI";
+// ---------- CONFIGURAÇÃO (gravada na fábrica, igual para todos os clientes) ----------
+// O WiFi NÃO se define aqui: é o dono que o configura no primeiro arranque
+// através da rede "FridgeMonitor-Setup".
+const char* AP_NAME = "FridgeMonitor-Setup"; // nome da rede de configuração
 
-const char* SERVER_HOST   = "api.teurestaurante.pt"; // sem https://
+// Endereço do backend (produção).
+const char* SERVER_HOST   = "api.teudominio.pt"; // sem https://
 const int   SERVER_PORT   = 443;
 const char* SERVER_PATH   = "/api/readings";
 
-// Token único desta arca — copiado do backend ao criar o dispositivo.
+// Token único desta arca — gravado na fábrica, copiado do painel de admin.
 // NUNCA reutilizar o mesmo token noutra arca.
-const char* DEVICE_TOKEN  = "COLOCA_AQUI_O_TOKEN_GERADO_NO_BACKEND";
+const char* DEVICE_TOKEN  = "COLOCA_AQUI_O_TOKEN_DE_FABRICA";
 
 const unsigned long READING_INTERVAL_MS = 60UL * 1000UL; // 1 leitura/minuto
 
@@ -49,19 +63,27 @@ COLOCA_AQUI_O_CERTIFICADO_ISRG_ROOT_X1
 OneWire oneWire(ONE_WIRE_BUS);
 DallasTemperature sensors(&oneWire);
 
+// Configura o WiFi pelo captive portal do WiFiManager. O dono liga-se à rede
+// AP_NAME e escolhe a rede dele — sem IDE, sem recompilar.
 void connectWiFi() {
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  Serial.print("A ligar ao WiFi");
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
+  WiFiManager wifiManager;
+  // Dá 3 minutos para o dono configurar antes de desistir e reiniciar.
+  wifiManager.setConfigPortalTimeout(180);
+
+  Serial.println("A ligar ao WiFi (ou a abrir o portal de configuração)...");
+  if (!wifiManager.autoConnect(AP_NAME)) {
+    Serial.println("Não foi possível ligar nem configurar. A reiniciar...");
+    delay(2000);
+    ESP.restart();
   }
-  Serial.println("\nWiFi ligado. IP: " + WiFi.localIP().toString());
+
+  Serial.print("WiFi ligado. IP: ");
+  Serial.println(WiFi.localIP());
 }
 
 void sendReading(float temperature) {
   if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("WiFi desligado, a tentar reconectar...");
+    Serial.println("WiFi desligado, a tentar reconfigurar...");
     connectWiFi();
   }
 
@@ -87,7 +109,12 @@ void sendReading(float temperature) {
 
   int httpCode = https.POST(body);
 
-  if (httpCode > 0) {
+  if (httpCode == 409) {
+    // O dispositivo ainda não foi emparelhado com nenhuma conta. A leitura
+    // foi recebida mas ignorada — o dono tem de introduzir o código da
+    // etiqueta no dashboard para a arca ficar associada.
+    Serial.println("Arca ainda não emparelhada. Introduz o código da etiqueta no dashboard.");
+  } else if (httpCode > 0) {
     Serial.printf("Resposta do servidor: %d\n", httpCode);
     Serial.println(https.getString());
   } else {

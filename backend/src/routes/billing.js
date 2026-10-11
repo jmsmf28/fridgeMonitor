@@ -1,0 +1,104 @@
+import express from 'express';
+import { pool } from '../db.js';
+import { requireAuth } from '../middleware/auth.js';
+import { stripe, isStripeConfigured } from '../services/stripe.js';
+import {
+  createCheckoutSession,
+  createPortalSession,
+  subscriptionState,
+  handleStripeEvent,
+} from '../services/subscriptions.js';
+
+const router = express.Router();
+
+async function loadRestaurant(restaurantId) {
+  const r = await pool.query(
+    `SELECT id, name, stripe_customer_id, stripe_subscription_id, subscription_status, current_period_end
+     FROM restaurants WHERE id = $1`,
+    [restaurantId]
+  );
+  return r.rows[0] || null;
+}
+
+// GET /api/billing/status — estado da subscrição do restaurante do utilizador
+router.get('/status', requireAuth, async (req, res) => {
+  if (!isStripeConfigured()) {
+    return res.json({ configured: false, ...subscriptionState({}) });
+  }
+  try {
+    const restaurant = await loadRestaurant(req.user.restaurantId);
+    if (!restaurant) return res.status(404).json({ error: 'Restaurante não encontrado.' });
+    res.json({ configured: true, ...subscriptionState(restaurant) });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Erro interno.' });
+  }
+});
+
+// POST /api/billing/checkout — devolve o URL da sessão de checkout Stripe
+router.post('/checkout', requireAuth, async (req, res) => {
+  if (!isStripeConfigured()) {
+    return res.status(503).json({ error: 'Pagamentos ainda não estão configurados.' });
+  }
+  if (!req.user.restaurantId) {
+    return res.status(400).json({ error: 'Esta conta não está associada a um restaurante.' });
+  }
+  try {
+    const restaurant = await loadRestaurant(req.user.restaurantId);
+    if (!restaurant) return res.status(404).json({ error: 'Restaurante não encontrado.' });
+
+    const session = await createCheckoutSession(restaurant);
+    res.json({ url: session.url });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Não foi possível iniciar o pagamento.' });
+  }
+});
+
+// POST /api/billing/portal — devolve o URL do portal de gestão da subscrição
+router.post('/portal', requireAuth, async (req, res) => {
+  if (!isStripeConfigured()) {
+    return res.status(503).json({ error: 'Pagamentos ainda não estão configurados.' });
+  }
+  try {
+    const restaurant = await loadRestaurant(req.user.restaurantId);
+    if (!restaurant) return res.status(404).json({ error: 'Restaurante não encontrado.' });
+
+    const session = await createPortalSession(restaurant);
+    res.json({ url: session.url });
+  } catch (err) {
+    if (err.code === 'NO_CUSTOMER') {
+      return res.status(400).json({ error: 'Ainda não tens uma subscrição para gerir.' });
+    }
+    console.error(err);
+    res.status(500).json({ error: 'Não foi possível abrir a gestão da subscrição.' });
+  }
+});
+
+// POST /api/billing/webhook — eventos do Stripe (montado em server.js com
+// corpo cru, ANTES do express.json, para a assinatura poder ser verificada).
+export async function webhookHandler(req, res) {
+  if (!stripe || !process.env.STRIPE_WEBHOOK_SECRET) {
+    return res.status(503).json({ error: 'Webhook não configurado.' });
+  }
+
+  const signature = req.headers['stripe-signature'];
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(req.body, signature, process.env.STRIPE_WEBHOOK_SECRET);
+  } catch (err) {
+    console.error('[stripe] assinatura do webhook inválida:', err.message);
+    return res.status(400).send(`Webhook Error: ${err.message}`);
+  }
+
+  try {
+    await handleStripeEvent(event);
+    res.json({ received: true });
+  } catch (err) {
+    console.error('[stripe] erro a processar webhook:', err);
+    // 500 pede ao Stripe para tentar de novo mais tarde.
+    res.status(500).end();
+  }
+}
+
+export default router;
