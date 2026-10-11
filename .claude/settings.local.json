@@ -32,7 +32,18 @@
       "Bash(node scripts/generate-deploy-pdf.mjs)",
       "Bash(node -e ' *)",
       "Bash(node --check scripts_tmp_check.mjs)",
-      "Bash(rm scripts_tmp_check.mjs)"
+      "Bash(rm scripts_tmp_check.mjs)",
+      "Bash(export PGPASSWORD=postgres)",
+      "Bash(psql -U postgres -h localhost -d temp_monitor -c \"\\\\d users\")",
+      "Read(//c/Program Files/PostgreSQL/18/bin/**)",
+      "Read(//c/Program Files/PostgreSQL/**)",
+      "Bash(\"C:/Programas/PostgreSQL/18/bin/psql.exe\" -U postgres -h localhost -d temp_monitor -c \"\\\\d users\")",
+      "Bash(export *)",
+      "Bash(PGPASSWORD=postgres \"C:/Programas/PostgreSQL/18/bin/psql.exe\" -U postgres -h localhost -d temp_monitor -f src/models/migration_009_restaurant_profile.sql)",
+      "Bash(PGPASSWORD=postgres \"C:/Programas/PostgreSQL/18/bin/psql.exe\" -U postgres -h localhost -d temp_monitor -c \"\\\\d restaurants\")",
+      "Bash(node --input-type=module -e \"import bcrypt from 'bcrypt'; console.log\\(await bcrypt.hash\\('TestePass123', 12\\)\\);\")",
+      "Bash(bash -c ' *)",
+      "Bash(git commit *)"
     ]
   }
 }

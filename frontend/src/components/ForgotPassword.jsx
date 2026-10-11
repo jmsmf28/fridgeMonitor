@@ -39,7 +39,7 @@ export default function ForgotPassword() {
   }
 
   return (
-    <AuthShell title="Recuperar password" subtitle="Enviamos-te um link para definir uma nova.">
+    <AuthShell title="Alterar a password" subtitle="Enviamos-te um link por email para definires uma nova.">
       <form onSubmit={handleSubmit}>
         <label htmlFor="email">Email</label>
         <input

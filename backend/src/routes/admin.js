@@ -64,6 +64,8 @@ router.get('/clients', async (req, res) => {
   try {
     const result = await pool.query(
       `SELECT r.id, r.name, r.whatsapp_number, r.created_at,
+              r.legal_name, r.tax_id, r.address_line, r.postal_code, r.city, r.country,
+              r.contact_name, r.contact_role, r.phone, r.billing_email,
               r.subscription_status, r.current_period_end,
               COUNT(d.id) AS device_count,
               MAX(d.last_seen_at) AS last_seen_at

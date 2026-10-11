@@ -2,7 +2,8 @@ import express from 'express';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { pool } from '../db.js';
-import { loginLimiter } from '../middleware/rateLimiter.js';
+import { requireAuth } from '../middleware/auth.js';
+import { loginLimiter, changePasswordLimiter } from '../middleware/rateLimiter.js';
 import { sendMail, verificationEmail, passwordResetEmail, demoCredentialsEmail } from '../services/email.js';
 import { signEmailVerification, verifyEmailToken, signPasswordReset, verifyPasswordResetToken } from '../services/tokens.js';
 import { frontendUrl } from '../services/stripe.js';
@@ -12,6 +13,12 @@ const router = express.Router();
 
 // Todo o registo self-service começa com este período de teste (sem cartão).
 const TRIAL_DAYS = 14;
+
+// Versão dos documentos legais aceite no registo. Tem de coincidir com a que os
+// ficheiros Termos.jsx / Privacy.jsx mostram; quando o texto mudar de forma
+// relevante, sobe aqui (e as contas antigas ficam registadas com a versão
+// anterior — permite pedir re-consentimento seletivamente).
+const TERMS_VERSION = '2026-10';
 
 // Assina o token de confirmação e envia o email. Falha suave: quem chama decide
 // se o erro é fatal (nunca é — a conta existe à mesma).
@@ -80,13 +87,20 @@ router.post('/login', loginLimiter, async (req, res) => {
 // Registo self-service: cria restaurante + dono, envia email de confirmação.
 // Não devolve token — o utilizador tem de confirmar o email antes de entrar.
 router.post('/register', loginLimiter, async (req, res) => {
-  const { email, password, restaurantName } = req.body;
+  const { email, password, restaurantName, acceptedTerms } = req.body;
 
   if (!email || !password || !restaurantName) {
     return res.status(400).json({ error: 'Campos em falta.' });
   }
   if (password.length < 8) {
     return res.status(400).json({ error: 'A password deve ter pelo menos 8 caracteres.' });
+  }
+  // Sem consentimento explícito não criamos conta: o RGPD exige uma ação
+  // afirmativa, não uma omissão.
+  if (acceptedTerms !== true) {
+    return res
+      .status(400)
+      .json({ error: 'Tens de aceitar os Termos de Serviço e a Política de Privacidade.' });
   }
 
   const client = await pool.connect();
@@ -106,9 +120,10 @@ router.post('/register', loginLimiter, async (req, res) => {
     const passwordHash = await bcrypt.hash(password, 12);
 
     const userResult = await client.query(
-      `INSERT INTO users (restaurant_id, email, password_hash, role, email_verified)
-       VALUES ($1, $2, $3, 'owner', FALSE) RETURNING id, email`,
-      [restaurantId, email.toLowerCase().trim(), passwordHash]
+      `INSERT INTO users (restaurant_id, email, password_hash, role, email_verified,
+                          accepted_terms_at, accepted_terms_version)
+       VALUES ($1, $2, $3, 'owner', FALSE, NOW(), $4) RETURNING id, email`,
+      [restaurantId, email.toLowerCase().trim(), passwordHash, TERMS_VERSION]
     );
 
     await client.query('COMMIT');
@@ -242,6 +257,49 @@ router.post('/reset-password', async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     return res.status(400).json({ error: 'Link inválido, expirado ou já utilizado.' });
+  }
+});
+
+// Muda a password do próprio utilizador autenticado (admin e donos). Exige a
+// password atual — para um cliente que a esqueceu, o caminho é o email
+// (/forgot-password). O JWT é stateless, por isso a sessão atual mantém-se
+// válida até expirar.
+router.post('/change-password', requireAuth, changePasswordLimiter, async (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+
+  if (!currentPassword || !newPassword) {
+    return res.status(400).json({ error: 'Campos em falta.' });
+  }
+  if (newPassword.length < 8) {
+    return res.status(400).json({ error: 'A password deve ter pelo menos 8 caracteres.' });
+  }
+  if (newPassword === currentPassword) {
+    return res.status(400).json({ error: 'A nova password tem de ser diferente da atual.' });
+  }
+
+  try {
+    const result = await pool.query('SELECT password_hash FROM users WHERE id = $1', [
+      req.user.userId,
+    ]);
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Conta não encontrada.' });
+    }
+
+    const matches = await bcrypt.compare(currentPassword, result.rows[0].password_hash);
+    if (!matches) {
+      return res.status(400).json({ error: 'A password atual está incorreta.' });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
+      passwordHash,
+      req.user.userId,
+    ]);
+
+    res.json({ ok: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Erro interno.' });
   }
 });
 

@@ -5,9 +5,16 @@ import { requireAuth } from '../middleware/auth.js';
 import { requireActiveSubscription } from '../middleware/subscription.js';
 import { pairingLimiter } from '../middleware/rateLimiter.js';
 import { normalizePairingCode } from '../services/pairing.js';
+import { MAX_DEVICES, countDevices, syncSubscriptionTier } from '../services/pricing.js';
 
 const router = express.Router();
 router.use(requireAuth, requireActiveSubscription);
+
+// Bloqueia a criação/emparelhamento acima do tecto do plano (25 arcas). Acima
+// disto é sob consulta — não deixamos crescer sem um acordo comercial.
+async function overDeviceLimit(restaurantId) {
+  return (await countDevices(restaurantId)) >= MAX_DEVICES;
+}
 
 // Lista as arcas do restaurante do utilizador autenticado
 router.get('/', async (req, res) => {
@@ -29,6 +36,12 @@ router.post('/claim', pairingLimiter, async (req, res) => {
   const code = normalizePairingCode(pairingCode);
   if (!code) {
     return res.status(400).json({ error: 'Introduz o código de emparelhamento.' });
+  }
+
+  if (await overDeviceLimit(req.user.restaurantId)) {
+    return res
+      .status(400)
+      .json({ error: `O plano cobre até ${MAX_DEVICES} arcas. Fala connosco para mais.` });
   }
 
   const type = deviceType === 'freezer' ? 'freezer' : 'refrigeration';
@@ -66,6 +79,8 @@ router.post('/claim', pairingLimiter, async (req, res) => {
     }
 
     res.status(201).json(result.rows[0]);
+    // Ajusta o escalão ao novo nº de arcas (falha suave — nunca afeta a resposta).
+    syncSubscriptionTier(req.user.restaurantId);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Erro interno.' });
@@ -80,6 +95,12 @@ router.post('/claim', pairingLimiter, async (req, res) => {
 router.post('/', async (req, res) => {
   const { name, deviceType, minTemp, maxTemp } = req.body;
   if (!name) return res.status(400).json({ error: 'Nome é obrigatório.' });
+
+  if (await overDeviceLimit(req.user.restaurantId)) {
+    return res
+      .status(400)
+      .json({ error: `O plano cobre até ${MAX_DEVICES} arcas. Fala connosco para mais.` });
+  }
 
   const type = deviceType === 'freezer' ? 'freezer' : 'refrigeration';
 
@@ -107,6 +128,7 @@ router.post('/', async (req, res) => {
   );
 
   res.status(201).json(result.rows[0]);
+  syncSubscriptionTier(req.user.restaurantId);
 });
 
 // Revoga/desativa uma arca (ex: dispositivo perdido ou comprometido)

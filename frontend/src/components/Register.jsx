@@ -7,6 +7,7 @@ export default function Register() {
   const [restaurantName, setRestaurantName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
@@ -16,7 +17,7 @@ export default function Register() {
     setError('');
     setLoading(true);
     try {
-      await api.register(email, password, restaurantName);
+      await api.register(email, password, restaurantName, accepted);
       setDone(true);
     } catch (err) {
       setError(err.message);
@@ -78,6 +79,20 @@ export default function Register() {
           autoComplete="new-password"
         />
         <p className="field-hint">Mínimo de 8 caracteres.</p>
+
+        <label className="consent-row" htmlFor="terms">
+          <input
+            id="terms"
+            type="checkbox"
+            checked={accepted}
+            onChange={(e) => setAccepted(e.target.checked)}
+            required
+          />
+          <span>
+            Li e aceito os <Link to="/termos">Termos de Serviço</Link> e a{' '}
+            <Link to="/privacidade">Política de Privacidade</Link>.
+          </span>
+        </label>
 
         {error && <p className="error-text">{error}</p>}
 

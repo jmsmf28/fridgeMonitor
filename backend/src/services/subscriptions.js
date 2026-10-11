@@ -1,5 +1,6 @@
 import { stripe, frontendUrl } from './stripe.js';
 import { pool } from '../db.js';
+import { countDevices, tierForCount, priceIdForTier } from './pricing.js';
 
 // Estados Stripe que dão acesso sem prazo próprio. 'trialing' e 'demo' são
 // acessos COM prazo (ver subscriptionState): valem enquanto current_period_end
@@ -26,9 +27,18 @@ export async function ensureCustomer(restaurant) {
 
 // Sessão de checkout (subscrição). O restaurantId viaja em client_reference_id
 // e nos metadados da subscrição, para o webhook saber a quem associar.
+// O preço é escolhido pelo escalão do nº de arcas ATUAL do restaurante: quem
+// entra com 2 arcas paga o tier1; se depois crescer, syncSubscriptionTier
+// ajusta a subscrição existente.
 export async function createCheckoutSession(restaurant) {
-  const priceId = process.env.STRIPE_PRICE_ID;
-  if (!priceId) throw new Error('STRIPE_PRICE_ID não está definido.');
+  const tier = tierForCount(await countDevices(restaurant.id));
+  if (!tier) {
+    throw Object.assign(new Error('Acima de 25 arcas o plano é sob consulta.'), {
+      code: 'OVER_DEVICE_LIMIT',
+    });
+  }
+  const priceId = priceIdForTier(tier.key);
+  if (!priceId) throw new Error('Preços Stripe não estão definidos (STRIPE_PRICE_TIER1..3).');
 
   const customerId = await ensureCustomer(restaurant);
 

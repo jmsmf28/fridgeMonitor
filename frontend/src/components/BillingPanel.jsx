@@ -42,11 +42,15 @@ export default function BillingPanel() {
 
   if (!state || !state.configured) return null;
 
-  const { status, active, isDemo, currentPeriodEnd, hasSubscription } = state;
+  const { status, active, isDemo, currentPeriodEnd, hasSubscription, plan } = state;
   const tone = active ? (isDemo ? 'neutral' : 'ok') : 'danger';
   const label = isDemo
     ? 'Demonstração'
     : STATUS_LABELS[status] || (active ? 'Subscrição ativa' : 'Sem subscrição ativa');
+
+  // Aviso de upgrade: quando o cliente já está no topo do escalão (ou passou),
+  // mais uma arca muda o preço — avisamos antes.
+  const nearLimit = plan && plan.max != null && plan.deviceCount >= plan.max;
 
   return (
     <div className={`billing-card${active ? '' : ' billing-expired'}`}>
@@ -62,6 +66,18 @@ export default function BillingPanel() {
               </>
             )}
           </p>
+          {plan && !isDemo && (
+            <p className="plan-line">
+              Plano {plan.label}
+              {plan.monthly != null && ` · ${plan.monthly} €/mês`} · {plan.deviceCount}{' '}
+              {plan.deviceCount === 1 ? 'arca' : 'arcas'}
+            </p>
+          )}
+          {nearLimit && (
+            <p className="plan-hint">
+              Estás no limite deste plano. Mais uma arca passa para o escalão seguinte.
+            </p>
+          )}
         </div>
 
         <div className="billing-actions">

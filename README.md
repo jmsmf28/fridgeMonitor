@@ -65,6 +65,8 @@ Para o **auto-registo + subscrições** (ver secção 2.1), aplica:
 psql temp_monitor -f backend/src/models/migration_005_subscriptions.sql
 psql temp_monitor -f backend/src/models/migration_006_email_verification.sql
 psql temp_monitor -f backend/src/models/migration_007_webhook_events.sql
+psql temp_monitor -f backend/src/models/migration_008_consent.sql
+psql temp_monitor -f backend/src/models/migration_009_restaurant_profile.sql
 ```
 
 Depois, ao entrar com essa conta, vais direto para o **Painel de Admin** (rota `/admin`).
@@ -83,13 +85,19 @@ verificadas (grandfathering), para não bloquear acessos existentes.
 # Registo — devolve { "pending": true } (sem token)
 curl -X POST http://localhost:3000/api/auth/register \
   -H "Content-Type: application/json" \
-  -d '{"email":"dono@restaurante.pt","password":"passwordForte123","restaurantName":"O Tasco"}'
+  -d '{"email":"dono@restaurante.pt","password":"passwordForte123","restaurantName":"O Tasco","acceptedTerms":true}'
 
 # Login (só depois de confirmar o email)
 curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email":"dono@restaurante.pt","password":"passwordForte123"}'
 ```
+
+O registo **exige** `acceptedTerms: true` (checkbox no `/register`); sem isso devolve
+`400`. A data/hora e a versão aceite ficam gravadas em `users.accepted_terms_at` /
+`accepted_terms_version` (migração 008) — prova do consentimento RGPD. Os documentos
+estão em `/termos` e `/privacidade` (frontend: `src/pages/Legal/`). **Têm placeholders
+`[NOME DA EMPRESA]` etc. que precisam de ser preenchidos antes de publicar.**
 
 **Recuperação de password:** `POST /api/auth/forgot-password` envia um link
 (`/reset-password?token=…`, válido 1 h) e responde sempre `200` — não revela se o
@@ -120,17 +128,26 @@ nunca é removida automaticamente.
 
 | Endpoint | Efeito |
 | --- | --- |
-| `GET /api/billing/status` | Estado legível (`active`, `isDemo`, `currentPeriodEnd`) do restaurante do utilizador |
+| `GET /api/billing/plans` | **Público.** Escalões de preço (usado pela landing) |
+| `GET /api/billing/status` | Estado legível (`active`, `isDemo`, `currentPeriodEnd`, `plan`) do restaurante do utilizador |
 | `POST /api/billing/checkout` | Devolve o URL do Checkout Session da subscrição |
 | `POST /api/billing/portal` | Devolve o URL do Billing Portal (gerir/cancelar) |
 | `POST /api/billing/webhook` | Eventos do Stripe (montado com corpo cru, **antes** do `express.json`) |
 
+**Escalões** (fonte única em `backend/src/services/pricing.js`): 29 €/mês (1–3 arcas),
+59 €/mês (4–10) e 99 €/mês (11–25). Acima de 25 arcas é sob consulta. O checkout escolhe
+o preço pelo nº de arcas atual e, quando esse nº muda, `syncSubscriptionTier` ajusta a
+subscrição existente (proporcional). O **equipamento** não é tratado pelo código: emite-se
+uma fatura avulsa no painel Stripe aquando da instalação.
+
 Para ativar, preenche no `.env`:
 
 ```
-STRIPE_SECRET_KEY=sk_live_...   # ou sk_test_... em desenvolvimento
-STRIPE_PRICE_ID=price_...       # preço do plano (mensal/anual)
-STRIPE_WEBHOOK_SECRET=whsec_... # endpoint /api/billing/webhook
+STRIPE_SECRET_KEY=sk_live_...    # ou sk_test_... em desenvolvimento
+STRIPE_PRICE_TIER1=price_...     # 1–3 arcas  (29 €/mês)
+STRIPE_PRICE_TIER2=price_...     # 4–10 arcas (59 €/mês)
+STRIPE_PRICE_TIER3=price_...     # 11–25 arcas (99 €/mês)
+STRIPE_WEBHOOK_SECRET=whsec_...  # endpoint /api/billing/webhook
 ```
 
 Em desenvolvimento, encaminha os eventos com a CLI do Stripe:

@@ -5,6 +5,7 @@ import TemperatureChart from './TemperatureChart';
 import AddFridgeForm from './AddFridgeForm';
 import PairFridgeForm from './PairFridgeForm';
 import WhatsAppSettings from './WhatsAppSettings';
+import RestaurantProfile from './RestaurantProfile';
 import BillingPanel from './BillingPanel';
 import SubscriptionGate from './SubscriptionGate';
 
@@ -145,6 +146,10 @@ export default function Dashboard() {
             ↻ Atualizar
           </button>
           <WhatsAppSettings />
+          <RestaurantProfile />
+          <Link className="ghost-button" to="/forgot-password" title="Alterar a minha password">
+            🔑 Alterar password
+          </Link>
           {isAdmin() && (
             <Link className="ghost-button" to="/admin">🛠 Painel Admin</Link>
           )}

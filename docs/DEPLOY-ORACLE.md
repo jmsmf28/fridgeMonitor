@@ -103,7 +103,8 @@ for f in schema.sql \
          migration_001_haccp_whatsapp.sql migration_002_admin.sql \
          migration_003_admin_no_restaurant.sql migration_004_device_pairing.sql \
          migration_005_subscriptions.sql migration_006_email_verification.sql \
-         migration_007_webhook_events.sql ; do
+         migration_007_webhook_events.sql migration_008_consent.sql \
+         migration_009_restaurant_profile.sql ; do
   echo "== $f"; sudo -u postgres psql -d temp_monitor -f "backend/src/models/$f"
 done
 ```
@@ -152,7 +153,9 @@ PORT=3000
 FRONTEND_ORIGIN=https://app.fridgemonitor.pt
 
 STRIPE_SECRET_KEY=sk_live_...
-STRIPE_PRICE_ID=price_...
+STRIPE_PRICE_TIER1=price_...   # 1–3 arcas  (29 €/mês)
+STRIPE_PRICE_TIER2=price_...   # 4–10 arcas (59 €/mês)
+STRIPE_PRICE_TIER3=price_...   # 11–25 arcas (99 €/mês)
 STRIPE_WEBHOOK_SECRET=whsec_...
 
 RESEND_API_KEY=re_...
@@ -319,7 +322,9 @@ curl -s -X POST https://app.fridgemonitor.pt/api/auth/register \
 - [ ] `.env` **nunca** commitado (o `.gitignore` já cobre); `git status` limpo de segredos.
 - [ ] Domínio do Resend verificado (SPF/DKIM/DMARC) — emails chegam a clientes reais.
 - [ ] Stripe em **live** (não test keys) e webhook de produção com `whsec`.
-- [ ] Termos de Serviço e Política de Privacidade publicados (RGPD).
+- [ ] Termos de Serviço e Política de Privacidade publicados (RGPD) — preencher os
+      placeholders `[NOME DA EMPRESA]`, `[NIF]`, `[MORADA]`, `[EMAIL DE CONTACTO]` em
+      `frontend/src/pages/Legal/` antes de publicar.
 - [ ] Backup diário a correr e **testado** (restauro a partir do dump).
 - [ ] Avisos da Oracle: instâncias *idle* (>20 % CPU/rede/memória em 7 dias) podem ser recuperadas — mantém uso real.
 

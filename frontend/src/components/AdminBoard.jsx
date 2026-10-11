@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, clearToken } from '../api';
 import TemperatureChart from './TemperatureChart';
+import ChangePasswordForm from './ChangePasswordForm';
 
 // "há X min" a partir de um timestamp (mesmo helper do Dashboard)
 function timeAgo(ts) {
@@ -353,6 +354,90 @@ function ProvisionDeviceForm({ onProvisioned }) {
   );
 }
 
+// Dados de perfil/faturação do cliente (só leitura) — para emitir a fatura.
+// O cliente preenche-os no dashboard em "Os meus dados"; o admin não edita.
+function ClientProfileBlock({ client }) {
+  const address = [
+    client.address_line,
+    [client.postal_code, client.city].filter(Boolean).join(' '),
+  ]
+    .filter(Boolean)
+    .join(', ');
+
+  const hasAny =
+    client.legal_name ||
+    client.tax_id ||
+    address ||
+    client.contact_name ||
+    client.phone ||
+    client.billing_email ||
+    client.whatsapp_number;
+
+  if (!hasAny) {
+    return (
+      <p className="light-sub">
+        Sem dados de faturação. O cliente pode preenchê-los no dashboard em "Os meus dados".
+      </p>
+    );
+  }
+
+  return (
+    <div className="client-profile">
+      <h4>Dados de faturação</h4>
+      <dl>
+        {client.legal_name && (
+          <>
+            <dt>Razão social</dt>
+            <dd>{client.legal_name}</dd>
+          </>
+        )}
+        {client.tax_id && (
+          <>
+            <dt>NIF</dt>
+            <dd>{client.tax_id}</dd>
+          </>
+        )}
+        {address && (
+          <>
+            <dt>Morada</dt>
+            <dd>
+              {address}
+              {client.country ? `, ${client.country}` : ''}
+            </dd>
+          </>
+        )}
+        {client.contact_name && (
+          <>
+            <dt>Contacto</dt>
+            <dd>
+              {client.contact_name}
+              {client.contact_role ? ` (${client.contact_role})` : ''}
+            </dd>
+          </>
+        )}
+        {client.phone && (
+          <>
+            <dt>Telefone</dt>
+            <dd>{client.phone}</dd>
+          </>
+        )}
+        {client.billing_email && (
+          <>
+            <dt>Email de faturação</dt>
+            <dd>{client.billing_email}</dd>
+          </>
+        )}
+        {client.whatsapp_number && (
+          <>
+            <dt>WhatsApp</dt>
+            <dd>{client.whatsapp_number}</dd>
+          </>
+        )}
+      </dl>
+    </div>
+  );
+}
+
 // Detalhe de um cliente: as suas arcas + mini-gráficos de leituras
 function ClientDetail({ client }) {
   const [devices, setDevices] = useState(null);
@@ -384,6 +469,7 @@ function ClientDetail({ client }) {
 
   return (
     <div className="admin-devices">
+      <ClientProfileBlock client={client} />
       {error && <p className="error-text">{error}</p>}
 
       {!showAddDevice && (
@@ -486,6 +572,7 @@ export default function AdminBoard() {
           <p className="light-sub">Clientes, arcas e leituras de todos os restaurantes.</p>
         </div>
         <div className="header-actions">
+          <ChangePasswordForm />
           <button className="ghost-button" onClick={handleLogout}>
             Sair
           </button>

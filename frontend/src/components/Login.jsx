@@ -96,6 +96,12 @@ export default function Login() {
         <Link className="muted-link" to="/forgot-password">Esqueci a password</Link>
         <Link className="muted-link" to="/demo">Ver demonstração</Link>
       </div>
+
+      <p className="auth-legal">
+        <Link to="/termos">Termos de Serviço</Link>
+        <span aria-hidden="true">·</span>
+        <Link to="/privacidade">Política de Privacidade</Link>
+      </p>
     </AuthShell>
   );
 }
