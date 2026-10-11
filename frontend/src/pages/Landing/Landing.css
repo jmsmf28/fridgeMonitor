@@ -139,6 +139,20 @@
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4);
 }
 
+.lp-hero-secondary {
+  margin-top: 0.35rem;
+  color: var(--ice);
+  text-decoration: none;
+  font-size: 0.9rem;
+  border-bottom: 1px solid rgba(207, 232, 245, 0.35);
+  padding-bottom: 2px;
+  transition: color 0.2s, border-color 0.2s;
+}
+.lp-hero-secondary:hover {
+  color: #fff;
+  border-color: var(--ice);
+}
+
 /* Indicador de scroll */
 .lp-scroll-hint {
   position: absolute;

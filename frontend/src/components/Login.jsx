@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, setToken } from '../api';
+import AuthShell from './AuthShell';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -31,12 +32,8 @@ export default function Login() {
   }
 
   return (
-    <div className="auth-screen">
-      <form className="auth-card" onSubmit={handleSubmit}>
-        <div className="auth-brand">❄️</div>
-        <h1>Registo de Temperaturas</h1>
-        <p className="subtitle">Entra para veres as arcas do teu restaurante</p>
-
+    <AuthShell title="Registo de Temperaturas" subtitle="Entra para veres as arcas do teu restaurante">
+      <form onSubmit={handleSubmit}>
         <label htmlFor="email">Email</label>
         <input
           id="email"
@@ -63,6 +60,12 @@ export default function Login() {
           {loading ? 'A entrar…' : 'Entrar'}
         </button>
       </form>
-    </div>
+
+      <div className="auth-links">
+        <Link to="/register">Criar conta</Link>
+        <Link className="muted-link" to="/forgot-password">Esqueci a password</Link>
+        <Link className="muted-link" to="/demo">Ver demonstração</Link>
+      </div>
+    </AuthShell>
   );
 }

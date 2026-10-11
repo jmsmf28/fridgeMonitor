@@ -42,8 +42,11 @@ export default function Landing() {
           <a className="lp-nav-link" href="#contacto">
             {t.contactNav}
           </a>
-          <Link className="lp-cta-link" to="/login">
+          <Link className="lp-nav-link" to="/login">
             {t.navCta}
+          </Link>
+          <Link className="lp-cta-link" to="/register">
+            Criar conta
           </Link>
         </div>
       </nav>
@@ -60,8 +63,11 @@ export default function Landing() {
           <span className="lp-badge">✓ {t.heroBadge}</span>
           <h1 className="lp-title">{t.heroTitle}</h1>
           <p className="lp-sub">{t.heroSub}</p>
-          <Link className="lp-hero-cta" to="/login">
-            {t.heroCta} →
+          <Link className="lp-hero-cta" to="/demo">
+            Experimentar demonstração →
+          </Link>
+          <Link className="lp-hero-secondary" to="/login">
+            {t.heroCta}
           </Link>
         </div>
 

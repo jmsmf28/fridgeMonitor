@@ -17,6 +17,37 @@ function timeAgo(ts) {
   return `há ${d} dias`;
 }
 
+// Estado do plano de um cliente (para o admin ver quem está a pagar / em teste).
+const PLAN_LABELS = {
+  trialing: 'Em teste',
+  active: 'Ativo',
+  demo: 'Demonstração',
+  past_due: 'Em atraso',
+  canceled: 'Cancelado',
+  unpaid: 'Por pagar',
+  incomplete: 'Incompleto',
+};
+
+function planLabel(client) {
+  if (!client.subscription_status) return 'Sem plano';
+  return PLAN_LABELS[client.subscription_status] || client.subscription_status;
+}
+
+function planTone(client) {
+  const s = client.subscription_status;
+  if (s === 'active' || s === 'trialing') {
+    // Um teste já expirado deixa de dar acesso.
+    const expired =
+      s === 'trialing' &&
+      client.current_period_end &&
+      new Date(client.current_period_end).getTime() < Date.now();
+    return expired ? 'warning' : 'ok';
+  }
+  if (s === 'demo') return 'neutral';
+  if (!s) return 'neutral';
+  return 'danger';
+}
+
 // Formulário de "novo cliente" (restaurante + dono)
 function AddClientForm({ onCreated }) {
   const [open, setOpen] = useState(false);
@@ -543,6 +574,9 @@ export default function AdminBoard() {
                   <p className="light-sub">
                     {client.device_count} {Number(client.device_count) === 1 ? 'arca' : 'arcas'} ·{' '}
                     {client.whatsapp_number || 'sem WhatsApp'} · {timeAgo(client.last_seen_at)}
+                  </p>
+                  <p className="light-sub">
+                    <span className={`plan-pill tone-${planTone(client)}`}>{planLabel(client)}</span>
                   </p>
                 </div>
                 <button

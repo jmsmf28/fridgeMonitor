@@ -5,6 +5,8 @@ import TemperatureChart from './TemperatureChart';
 import AddFridgeForm from './AddFridgeForm';
 import PairFridgeForm from './PairFridgeForm';
 import WhatsAppSettings from './WhatsAppSettings';
+import BillingPanel from './BillingPanel';
+import SubscriptionGate from './SubscriptionGate';
 
 const POLL_INTERVAL_MS = 30 * 1000; // atualização "quase em tempo real" por polling
                                      // (substituir por WebSockets ao escalar — ver README)
@@ -49,12 +51,16 @@ export default function Dashboard() {
   const [logsByDevice, setLogsByDevice] = useState({});
   const [error, setError] = useState('');
   const [lastUpdated, setLastUpdated] = useState(null);
+  // Preenchido quando o backend responde 402: a subscrição expirou. Em vez de
+  // mostrar o dashboard vazio, mostramos o convite para ativar o plano.
+  const [gated, setGated] = useState(null);
   const navigate = useNavigate();
 
   const loadDevices = useCallback(async () => {
     try {
       const list = await api.getDevices();
       setDevices(list);
+      setGated(null);
 
       const logsEntries = await Promise.all(
         list.map(async (device) => [device.id, await api.getLogs(device.id, 60)])
@@ -62,7 +68,11 @@ export default function Dashboard() {
       setLogsByDevice(Object.fromEntries(logsEntries));
       setLastUpdated(new Date());
     } catch (err) {
-      setError(err.message);
+      if (err.code === 'SUBSCRIPTION_INACTIVE') {
+        setGated(err.subscription || {});
+      } else {
+        setError(err.message);
+      }
     }
   }, []);
 
@@ -75,6 +85,12 @@ export default function Dashboard() {
   function handleLogout() {
     clearToken();
     navigate('/login');
+  }
+
+  if (gated) {
+    return (
+      <SubscriptionGate state={gated} onLogout={handleLogout} onRetry={loadDevices} />
+    );
   }
 
   async function handleDownloadReport(device) {
@@ -135,6 +151,8 @@ export default function Dashboard() {
           <button className="ghost-button" onClick={handleLogout}>Sair</button>
         </div>
       </header>
+
+      <BillingPanel />
 
       {/* Stat cards */}
       <div className="stat-grid">
