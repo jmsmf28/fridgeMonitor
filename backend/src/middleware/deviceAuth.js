@@ -15,7 +15,7 @@ export async function requireDeviceToken(req, res, next) {
       `SELECT d.id, d.name AS device_name, d.restaurant_id, d.min_temp, d.max_temp, d.is_active,
               r.name AS restaurant_name, r.whatsapp_number
        FROM devices d
-       JOIN restaurants r ON r.id = d.restaurant_id
+       LEFT JOIN restaurants r ON r.id = d.restaurant_id
        WHERE d.device_token = $1`,
       [token]
     );
@@ -25,6 +25,12 @@ export async function requireDeviceToken(req, res, next) {
     }
 
     const device = result.rows[0];
+
+    // Ainda não emparelhada: recebemos a leitura, mas não a guardamos nem
+    // alertamos — não há dono. 409 diz ao firmware que precisa de emparelhar.
+    if (device.restaurant_id === null) {
+      return res.status(409).json({ error: 'Dispositivo ainda não emparelhado.' });
+    }
 
     if (!device.is_active) {
       return res.status(403).json({ error: 'Dispositivo desativado.' });

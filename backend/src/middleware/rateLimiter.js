@@ -38,3 +38,12 @@ export const deviceIngestLimiter = rateLimit({
   keyGenerator: deviceBucketKey,
   message: { error: 'Demasiadas leituras enviadas por este dispositivo.' },
 });
+
+// Emparelhamento: limita tentativas de adivinhar códigos de emparelhamento.
+// Por utilizador autenticado quando possível, senão por IP.
+export const pairingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 min
+  max: 20,
+  keyGenerator: (req) => (req.user ? 'user:' + req.user.userId : 'ip:' + req.ip),
+  message: { error: 'Demasiadas tentativas de emparelhamento. Tenta novamente mais tarde.' },
+});
