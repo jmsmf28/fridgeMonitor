@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import AuthShell from './AuthShell';
 
-// Pede uma conta de demonstração (14 dias, sem cartão). Sem SMTP configurado o
-// backend devolve as credenciais na resposta — mostramo-las aqui.
+// Pede uma conta de demonstração (14 dias, sem cartão). Sem provedor de email
+// configurado o backend devolve as credenciais na resposta — mostramo-las aqui.
 export default function Demo() {
   const [email, setEmail] = useState('');
   const [creds, setCreds] = useState(null);

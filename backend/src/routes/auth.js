@@ -13,6 +13,15 @@ const router = express.Router();
 // Todo o registo self-service começa com este período de teste (sem cartão).
 const TRIAL_DAYS = 14;
 
+// Assina o token de confirmação e envia o email. Falha suave: quem chama decide
+// se o erro é fatal (nunca é — a conta existe à mesma).
+async function sendVerificationEmail(user) {
+  const token = signEmailVerification(user);
+  const link = `${frontendUrl()}/verify-email?token=${token}`;
+  const { subject, text } = verificationEmail(link);
+  await sendMail({ to: user.email, subject, text });
+}
+
 router.post('/login', loginLimiter, async (req, res) => {
   const { email, password } = req.body;
 
@@ -106,10 +115,7 @@ router.post('/register', loginLimiter, async (req, res) => {
 
     // Envia o email de confirmação (falha suave: a conta já existe).
     try {
-      const token = signEmailVerification(userResult.rows[0]);
-      const link = `${frontendUrl()}/verify-email?token=${token}`;
-      const { subject, text } = verificationEmail(link);
-      await sendMail({ to: userResult.rows[0].email, subject, text });
+      await sendVerificationEmail(userResult.rows[0]);
     } catch (mailErr) {
       console.error('[auth] falha a enviar o email de verificação:', mailErr);
     }
@@ -145,6 +151,36 @@ router.post('/verify-email', async (req, res) => {
   } catch (err) {
     // jwt lança para tokens expirados/adulterados; um `purpose` errado não conta.
     return res.status(400).json({ error: 'Link de confirmação inválido ou expirado.' });
+  }
+});
+
+// Reenvia o email de confirmação para uma conta ainda não verificada.
+// Responde sempre 200 para não revelar se o email existe nem o seu estado.
+router.post('/resend-verification', loginLimiter, async (req, res) => {
+  const { email } = req.body;
+  if (!email) return res.status(400).json({ error: 'Email é obrigatório.' });
+
+  try {
+    const result = await pool.query(
+      'SELECT id, email, email_verified FROM users WHERE email = $1',
+      [email.toLowerCase().trim()]
+    );
+    const user = result.rows[0];
+
+    // Só reenvia se for uma conta que ainda não confirmou. Contas já
+    // verificadas e emails inexistentes caem no mesmo 200 genérico.
+    if (user && !user.email_verified) {
+      try {
+        await sendVerificationEmail(user);
+      } catch (mailErr) {
+        console.error('[auth] falha a reenviar o email de verificação:', mailErr);
+      }
+    }
+
+    res.json({ ok: true, message: 'Se a conta existir por confirmar, enviámos um novo link.' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Erro interno.' });
   }
 });
 
@@ -223,9 +259,9 @@ router.post('/demo', loginLimiter, async (req, res) => {
     );
     await sendMail({ to: toEmail, subject, text });
 
-    // Sem SMTP configurado, devolvemos as credenciais diretamente para não
-    // bloquear o teste em desenvolvimento.
-    const devFallback = !process.env.SMTP_HOST
+    // Sem provedor de email configurado, devolvemos as credenciais diretamente
+    // para não bloquear o teste em desenvolvimento.
+    const devFallback = !process.env.RESEND_API_KEY
       ? { email: demo.email, password: demo.password }
       : undefined;
 

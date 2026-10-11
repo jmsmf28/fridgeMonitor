@@ -4,6 +4,9 @@ import { pool } from '../db.js';
 import { recordReading } from './ledger.js';
 
 const DEMO_DAYS = 14;
+// Depois de expirar, a conta de demonstração ainda é mantida alguns dias (dá
+// margem a quem esteja a testar no fim do prazo) antes de ser apagada.
+const DEMO_GRACE_DAYS = 3;
 
 // Simulador simples: mantém a temperatura a rondar um alvo (setpoint) com
 // pequenos desvios, para as leituras de demonstração parecerem plausíveis.
@@ -173,4 +176,29 @@ export async function tickAllDemos() {
       console.error(`[demo] erro a avançar a demonstração ${row.id}:`, err);
     }
   }
+}
+
+/**
+ * Apaga as contas de demonstração já expiradas (com um período de tolerância),
+ * para não se acumularem para sempre. As tabelas ligadas (users, devices,
+ * temperature_logs, alerts) caem por ON DELETE CASCADE.
+ *
+ * Só toca em contas com subscription_status = 'demo': uma conta self-service
+ * expirada é um cliente em potencial (pode ativar a subscrição a qualquer
+ * momento) e NUNCA deve ser apagada automaticamente.
+ *
+ * @returns {number} número de restaurantes de demonstração removidos
+ */
+export async function purgeExpiredDemos() {
+  const result = await pool.query(
+    `DELETE FROM restaurants
+     WHERE subscription_status = 'demo'
+       AND current_period_end < NOW() - ($1 || ' days')::interval
+     RETURNING id`,
+    [String(DEMO_GRACE_DAYS)]
+  );
+  if (result.rowCount > 0) {
+    console.log(`[demo] ${result.rowCount} conta(s) de demonstração expirada(s) removida(s).`);
+  }
+  return result.rowCount;
 }

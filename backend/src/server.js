@@ -13,7 +13,8 @@ import reportRoutes from './routes/reports.js';
 import restaurantRoutes from './routes/restaurant.js';
 import adminRoutes from './routes/admin.js';
 import billingRoutes, { webhookHandler } from './routes/billing.js';
-import { tickAllDemos } from './services/demo.js';
+import { tickAllDemos, purgeExpiredDemos } from './services/demo.js';
+import { purgeStripeEvents } from './services/subscriptions.js';
 
 const app = express();
 
@@ -56,3 +57,12 @@ const DEMO_TICK_MS = 5 * 60 * 1000;
 setInterval(() => {
   tickAllDemos().catch((err) => console.error('[demo] tick falhou:', err));
 }, DEMO_TICK_MS);
+
+// Limpeza periódica: apaga demonstrações expiradas (com período de tolerância) e
+// os registos de idempotência de webhooks antigos. Corre de hora a hora — é
+// trabalho de manutenção, não precisa da cadência do tick acima.
+const CLEANUP_MS = 60 * 60 * 1000;
+setInterval(() => {
+  purgeExpiredDemos().catch((err) => console.error('[demo] limpeza falhou:', err));
+  purgeStripeEvents().catch((err) => console.error('[stripe] limpeza falhou:', err));
+}, CLEANUP_MS);

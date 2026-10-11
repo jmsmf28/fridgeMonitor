@@ -64,6 +64,7 @@ Para o **auto-registo + subscrições** (ver secção 2.1), aplica:
 ```bash
 psql temp_monitor -f backend/src/models/migration_005_subscriptions.sql
 psql temp_monitor -f backend/src/models/migration_006_email_verification.sql
+psql temp_monitor -f backend/src/models/migration_007_webhook_events.sql
 ```
 
 Depois, ao entrar com essa conta, vais direto para o **Painel de Admin** (rota `/admin`).
@@ -95,11 +96,23 @@ curl -X POST http://localhost:3000/api/auth/login \
 email existe. O token fica inutilizável depois de usado (fica ligado ao hash
 atual da password).
 
+**Reenvio da confirmação:** `POST /api/auth/resend-verification` envia um novo
+link de confirmação. Responde sempre `200` e só envia se a conta existir e ainda
+estiver por confirmar — não revela se o email está registado nem o seu estado. No
+frontend, quando o login falha com `EMAIL_NOT_VERIFIED`, o ecrã de entrada mostra
+a opção "Reenviar email de confirmação".
+
 **Modo demonstração:** `POST /api/auth/demo` cria um restaurante de exemplo com
 duas arcas e leituras simuladas, válido 14 dias e sem cartão, e envia as
-credenciais por email. No frontend, a rota `/demo` faz isto. Sem SMTP
-configurado, o backend devolve as credenciais na própria resposta (só em
+credenciais por email. No frontend, a rota `/demo` faz isto. Sem provedor de
+email configurado, o backend devolve as credenciais na própria resposta (só em
 desenvolvimento), para não bloquear o teste.
+
+As demonstrações recebem uma leitura simulada a cada 5 minutos (para o dashboard
+não aparecer parado). De hora a hora, um job apaga as demonstrações expiradas há
+mais de 3 dias — os dados associados caem por `ON DELETE CASCADE`. **Só apaga
+contas `demo`**: uma conta self-service expirada é um cliente em potencial e
+nunca é removida automaticamente.
 
 **Faturação (Stripe).** O estado da subscrição vive em `restaurants`
 (`stripe_customer_id`, `stripe_subscription_id`, `subscription_status`,
@@ -130,6 +143,13 @@ Sem `STRIPE_SECRET_KEY`, o pagamento fica desativado (`GET /status` responde
 `configured:false`, checkout/portal respondem `503`) e a app continua funcional —
 útil em desenvolvimento e enquanto não há cobrança a clientes.
 
+**Idempotência dos webhooks.** O Stripe reentrega eventos (retentativas
+automáticas, reenvios manuais do painel). O webhook grava cada `event.id` na
+tabela `stripe_events` (migração 007) antes de o processar: uma reentrega do
+mesmo evento é confirmada sem voltar a escrever no restaurante. Se o
+processamento falhar, a marca é removida para a retentativa seguinte poder
+correr. Os registos com mais de 30 dias são apagados por um job de manutenção.
+
 **Período de teste e bloqueio de acesso.** Cada registo novo começa em
 `trialing` durante 14 dias. Quando o período termina (ou um pagamento falha), as
 rotas de dados do dono respondem **`402 SUBSCRIPTION_INACTIVE`** e o frontend
@@ -151,22 +171,31 @@ Cria conta, confirma o bloqueio sem verificação, valida o email, testa
 `forgot-password`, cria uma demonstração e confirma os endpoints de billing —
 apagando os dados de teste no fim.
 
-### Email transacional (SMTP)
+### Email transacional (Resend)
 
-Confirmação de conta, reposição de password e credenciais de demonstração usam
-SMTP. Configura no `.env`:
+Confirmação de conta, reposição de password e credenciais de demonstração são
+enviadas pela **API HTTPS do Resend** ([resend.com](https://resend.com)).
+Configura no `.env`:
 
 ```
-SMTP_HOST=smtp.teu-provedor.pt
-SMTP_PORT=587
-SMTP_SECURE=false            # true para porta 465
-SMTP_USER=no-reply@teurestaurante.pt
-SMTP_PASS=...
-SMTP_FROM="FridgeMonitor <no-reply@teurestaurante.pt>"
+RESEND_API_KEY=re_...
+RESEND_FROM="FridgeMonitor <onboarding@resend.dev>"
 ```
 
-Sem `SMTP_HOST`, os emails são escritos no log da consola em vez de enviados —
-conveniente para desenvolver localmente sem provedor.
+Enquanto não verificares um domínio próprio no Resend, o remetente tem de ser
+`onboarding@resend.dev` e **só podes enviar para o email da tua conta Resend** —
+os outros destinatários são recusados com `403`. Para enviar a clientes reais,
+adiciona e verifica o teu domínio em Resend → Domains (aí o `RESEND_FROM` passa
+a usar esse domínio).
+
+Sem `RESEND_API_KEY`, os emails são escritos no log da consola em vez de
+enviados — conveniente para desenvolver localmente sem provedor.
+
+> Nota (Windows/AVG): se um antivírus intercetar o TLS, os pedidos HTTPS podem
+> falhar com "unable to verify the first certificate". A entrega pela API do
+> Resend já funciona com a CA normal do sistema; é o **SMTP** (`smtp.resend.com`)
+> que é re-assinado por uma raiz "Untrusted" do AVG — por isso usamos a API e não
+> o SMTP.
 
 ### Configurar alertas por WhatsApp (Twilio)
 
@@ -231,12 +260,20 @@ Já autenticado, o dashboard mostra a faixa de **Subscrição** (estado + botõe
 *Ativar subscrição* / *Gerir subscrição*), que só aparece quando o Stripe está
 configurado no backend.
 
-## 5. Deploy em produção (resumo)
+## 5. Deploy em produção
+
+Guião passo-a-passo completo numa **VM Oracle Cloud Always Free** (gratuita, sempre ligada,
+uso comercial): **[`docs/DEPLOY-ORACLE.md`](docs/DEPLOY-ORACLE.md)** — também em PDF
+(`FridgeMonitor-Deploy-Oracle.pdf`, gerado por `backend/scripts/generate-deploy-pdf.mjs`).
+Cobre o domínio próprio, nginx + Let's Encrypt, PostgreSQL, systemd, firewall da Oracle e backups.
+
+Resumo:
 
 - **Backend**: corre atrás de um reverse proxy (nginx ou Caddy) com **Let's Encrypt** a terminar TLS. Nunca expor a porta 3000 diretamente à internet sem HTTPS.
-- **PostgreSQL**: usa uma instância gerida (RDS, Supabase, etc.) ou protege a tua própria com firewall + password forte.
-- **Frontend**: `npm run build` e serve os ficheiros estáticos (Vercel, Netlify, ou o mesmo nginx do backend).
-- **ESP32**: garante que o Wi-Fi do restaurante consegue alcançar o domínio do backend por HTTPS (porta 443 aberta).
+- **PostgreSQL**: usa uma instância gerida (RDS, Supabase, Neon) ou protege a tua própria com firewall + password forte.
+- **Frontend**: `npm run build` e serve os ficheiros estáticos com o mesmo nginx do backend ou na **Cloudflare Pages / Netlify**. Evita o plano Hobby da Vercel — é restrito a uso **não-comercial**.
+- **Domínio**: um único domínio (same-origin) simplifica tudo — o nginx serve o frontend e faz proxy de `/api` para o Node (sem CORS). Define `VITE_API_URL=https://o-teu-dominio.pt` no *build* do frontend.
+- **ESP32**: garante que o Wi-Fi do restaurante alcança o domínio do backend por HTTPS (porta 443 aberta). O certificado Let's Encrypt sai da raiz **ISRG Root X1**, que o firmware já valida.
 
 ---
 
