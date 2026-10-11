@@ -1,0 +1,1037 @@
+<title>Deploy na Oracle Always Free</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  /* Layout: runbook de uma coluna com rail de índice fixo à esquerda (desktop);
+     conteúdo ~72ch, blocos de código a toda a largura da coluna. */
+  :root {
+    --paper: #eef4f9;
+    --surface: #ffffff;
+    --surface-2: #f6fafd;
+    --ink: #10273c;
+    --muted: #5b7186;
+    --line: #d7e3ee;
+    --line-strong: #b9cddd;
+    --navy: #0d2b45;
+    --accent: #1d6ea8;
+    --accent-soft: #e1eff8;
+    --ok: #1c7d54;
+    --ok-soft: #e5f4ec;
+    --warn: #96650a;
+    --warn-soft: #fbf2dc;
+    --code-bg: #0c2134;
+    --code-fg: #d7e7f3;
+    --code-line: #22445f;
+    --code-dim: #7fa3bd;
+    --shadow-sm: 0 1px 2px rgba(13, 43, 69, .06), 0 1px 3px rgba(13, 43, 69, .07);
+    --shadow-md: 0 6px 20px rgba(13, 43, 69, .09);
+    --radius: 8px;
+    --radius-sm: 6px;
+    --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #08161f;
+      --surface: #0e2130;
+      --surface-2: #122838;
+      --ink: #e4eef6;
+      --muted: #93a9ba;
+      --line: #1d3a4f;
+      --line-strong: #2a506b;
+      --navy: #cfe4f2;
+      --accent: #5cb2e0;
+      --accent-soft: #123247;
+      --ok: #4cc38d;
+      --ok-soft: #0f2c22;
+      --warn: #dfb254;
+      --warn-soft: #2f2611;
+      --code-bg: #06141e;
+      --code-fg: #d7e7f3;
+      --code-line: #1c3d55;
+      --code-dim: #6d93ad;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
+      --shadow-md: 0 6px 22px rgba(0, 0, 0, .5);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #08161f;
+    --surface: #0e2130;
+    --surface-2: #122838;
+    --ink: #e4eef6;
+    --muted: #93a9ba;
+    --line: #1d3a4f;
+    --line-strong: #2a506b;
+    --navy: #cfe4f2;
+    --accent: #5cb2e0;
+    --accent-soft: #123247;
+    --ok: #4cc38d;
+    --ok-soft: #0f2c22;
+    --warn: #dfb254;
+    --warn-soft: #2f2611;
+    --code-bg: #06141e;
+    --code-fg: #d7e7f3;
+    --code-line: #1c3d55;
+    --code-dim: #6d93ad;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
+    --shadow-md: 0 6px 22px rgba(0, 0, 0, .5);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    padding-inline: max(16px, env(safe-area-inset-left));
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ---------- Cabeçalho ---------- */
+  .topbar {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 12px clamp(16px, 4vw, 40px);
+    background: color-mix(in srgb, var(--paper) 88%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  .mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-family: var(--font-mono);
+    font-weight: 600;
+    font-size: 0.82rem;
+    letter-spacing: 0.02em;
+    color: var(--navy);
+  }
+  .mark .dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .topbar .sep { flex: 1; }
+  .topbar .meta {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* ---------- Intro / capa ---------- */
+  .intro {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding-block: clamp(28px, 5vw, 56px) 8px;
+  }
+  .intro .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 14px;
+  }
+  h1 {
+    font-size: clamp(1.9rem, 4.4vw, 2.9rem);
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+    font-weight: 700;
+    color: var(--navy);
+    margin: 0 0 16px;
+    text-wrap: balance;
+    max-width: 20ch;
+  }
+  .lede {
+    font-size: 1.08rem;
+    color: var(--ink);
+    max-width: 64ch;
+    margin: 0 0 22px;
+  }
+  .lede strong { font-weight: 600; }
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 4px;
+  }
+  .fact {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 7px 14px;
+    font-size: 0.82rem;
+    box-shadow: var(--shadow-sm);
+  }
+  .fact b { font-family: var(--font-mono); font-weight: 600; color: var(--navy); }
+  .fact span { color: var(--muted); }
+
+  /* ---------- Layout ---------- */
+  .layout {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding-block: 20px clamp(40px, 6vw, 88px);
+    display: grid;
+    grid-template-columns: 216px minmax(0, 1fr);
+    gap: clamp(24px, 4vw, 56px);
+    align-items: start;
+  }
+  .content { min-width: 0; max-width: 78ch; }
+
+  /* ---------- Rail de índice ---------- */
+  .rail {
+    position: sticky;
+    top: calc(env(safe-area-inset-top, 0px) + 66px);
+    align-self: start;
+    max-height: calc(100vh - 100px);
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .rail h2 {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 12px;
+    font-weight: 500;
+  }
+  .rail ol {
+    list-style: none;
+    margin: 0; padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .rail a {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    text-decoration: none;
+    color: var(--muted);
+    font-size: 0.86rem;
+    padding: 6px 9px;
+    border-radius: var(--radius-sm);
+    border-left: 2px solid transparent;
+    line-height: 1.3;
+  }
+  .rail a .n {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--line-strong);
+    min-width: 1.4em;
+    text-align: right;
+    padding-top: 1px;
+  }
+  .rail a:hover { color: var(--navy); background: var(--surface); }
+  .rail a.active {
+    color: var(--navy);
+    background: var(--surface);
+    border-left-color: var(--accent);
+    font-weight: 500;
+  }
+  .rail a.active .n { color: var(--accent); }
+  .rail .spacer { height: 8px; }
+
+  /* ---------- Secções ---------- */
+  section { scroll-margin-top: 84px; }
+  .step { padding-block: 30px 4px; }
+  .step + .step { border-top: 1px solid var(--line); }
+  .step-head {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    margin-bottom: 6px;
+  }
+  .step-head .num {
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-radius: var(--radius-sm);
+    padding: 3px 9px;
+    flex: none;
+    letter-spacing: 0.02em;
+  }
+  .step h2 {
+    font-size: clamp(1.22rem, 2.4vw, 1.5rem);
+    letter-spacing: -0.01em;
+    font-weight: 650;
+    color: var(--navy);
+    margin: 0;
+    text-wrap: balance;
+  }
+  .step h3 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--ink);
+    margin: 22px 0 8px;
+  }
+  p { margin: 0 0 14px; max-width: 70ch; }
+  .content > section p:last-child { margin-bottom: 0; }
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  code.inline {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 1px 6px;
+    color: var(--navy);
+    white-space: nowrap;
+  }
+
+  /* ---------- Blocos de código ---------- */
+  .code-wrap {
+    position: relative;
+    margin: 0 0 16px;
+  }
+  .code-wrap pre {
+    margin: 0;
+    background: var(--code-bg);
+    color: var(--code-fg);
+    border: 1px solid var(--code-line);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    padding-right: 92px;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: 0.815rem;
+    line-height: 1.7;
+    box-shadow: var(--shadow-sm);
+    tab-size: 2;
+  }
+  .code-wrap pre code { font-family: inherit; white-space: pre; }
+  .code-wrap .cm { color: var(--code-dim); }
+  .copy {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--code-fg);
+    background: rgba(255,255,255,.1);
+    border: 1px solid rgba(255,255,255,.22);
+    border-radius: var(--radius-sm);
+    padding: 5px 10px;
+    cursor: pointer;
+    transition: background .15s ease;
+  }
+  .copy:hover { background: rgba(255,255,255,.2); }
+  .copy.done { color: #b8f0d2; border-color: rgba(140,240,190,.5); }
+
+  /* ---------- Diagrama ---------- */
+  .diagram pre {
+    background: var(--surface-2);
+    color: var(--ink);
+    border: 1px dashed var(--line-strong);
+    padding: 18px;
+    padding-right: 18px;
+    font-size: 0.78rem;
+    line-height: 1.55;
+  }
+  .diagram .copy { display: none; }
+
+  /* ---------- Avisos ---------- */
+  .callout {
+    display: grid;
+    grid-template-columns: 3px 1fr;
+    gap: 0 14px;
+    border-radius: var(--radius);
+    padding: 0;
+    margin: 0 0 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    overflow: hidden;
+  }
+  .callout .bar { background: var(--accent); }
+  .callout .body { padding: 13px 16px; font-size: 0.9rem; }
+  .callout .body p { margin: 0; max-width: none; color: var(--ink); }
+  .callout.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 30%, var(--line)); }
+  .callout.warn .bar { background: var(--warn); }
+  .callout.info .bar { background: var(--accent); }
+  .callout .tag {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    display: block;
+    margin-bottom: 4px;
+    font-weight: 600;
+  }
+  .callout.warn .tag { color: var(--warn); }
+  .callout.info .tag { color: var(--accent); }
+  .callout.info { background: var(--surface-2); }
+
+  /* ---------- Listas ---------- */
+  ul.tick {
+    list-style: none;
+    margin: 0 0 16px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  ul.tick li {
+    position: relative;
+    padding-left: 24px;
+    max-width: 70ch;
+  }
+  ul.tick li::before {
+    content: "";
+    position: absolute;
+    left: 3px; top: 0.62em;
+    width: 7px; height: 7px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  ul.tick li b { font-weight: 600; }
+
+  /* ---------- Tabelas ---------- */
+  .table-scroll { overflow-x: auto; margin: 0 0 18px; border: 1px solid var(--line); border-radius: var(--radius); }
+  table { border-collapse: collapse; width: 100%; font-size: 0.88rem; background: var(--surface); }
+  th, td { text-align: left; padding: 10px 14px; vertical-align: top; border-bottom: 1px solid var(--line); }
+  th {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 500;
+    background: var(--surface-2);
+  }
+  tr:last-child td { border-bottom: none; }
+  td:first-child { font-weight: 500; color: var(--navy); }
+  td .mono { font-family: var(--font-mono); font-size: 0.85em; }
+
+  /* ---------- Checklist interativa ---------- */
+  .checklist-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .progress {
+    flex: 1;
+    min-width: 140px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--line);
+    overflow: hidden;
+  }
+  .progress span {
+    display: block;
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    border-radius: 999px;
+    transition: width .25s ease;
+  }
+  .progress-label {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .checklist {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--surface);
+  }
+  .checklist li { border-bottom: 1px solid var(--line); }
+  .checklist li:last-child { border-bottom: none; }
+  .checklist label {
+    display: flex;
+    align-items: flex-start;
+    gap: 13px;
+    padding: 13px 16px;
+    cursor: pointer;
+    font-size: 0.92rem;
+  }
+  .checklist label:hover { background: var(--surface-2); }
+  .checklist input { position: absolute; opacity: 0; pointer-events: none; }
+  .box {
+    flex: none;
+    width: 20px; height: 20px;
+    margin-top: 1px;
+    border: 1.5px solid var(--line-strong);
+    border-radius: 5px;
+    display: grid;
+    place-items: center;
+    transition: background .15s ease, border-color .15s ease;
+  }
+  .box svg { width: 13px; height: 13px; opacity: 0; stroke: #fff; stroke-width: 3; fill: none; }
+  .checklist input:checked + .box { background: var(--ok); border-color: var(--ok); }
+  .checklist input:checked + .box svg { opacity: 1; }
+  .checklist input:focus-visible + .box { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .checklist input:checked ~ .txt { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line-strong); }
+  .checklist .txt { flex: 1; }
+  .checklist .txt code { font-family: var(--font-mono); font-size: 0.85em; color: var(--accent); }
+
+  .footer {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 26px 0 40px;
+    border-top: 1px solid var(--line);
+    font-size: 0.8rem;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    letter-spacing: 0.01em;
+  }
+
+  /* ---------- Responsivo ---------- */
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; gap: 0; }
+    .rail {
+      position: static;
+      max-height: none;
+      margin-bottom: 8px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--surface);
+      padding: 14px 14px 16px;
+    }
+    .rail ol { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+    .rail a {
+      border: 1px solid var(--line);
+      border-left: 1px solid var(--line);
+      padding: 5px 10px;
+      font-size: 0.8rem;
+      background: var(--surface-2);
+    }
+    .rail a.active { border-color: var(--accent); }
+    .rail h2 { margin-bottom: 10px; }
+    .content { max-width: none; }
+  }
+  @media (max-width: 520px) {
+    .code-wrap pre { padding-right: 18px; padding-top: 42px; }
+    .copy { top: 8px; }
+    h1 { font-size: 1.75rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; scroll-behavior: auto !important; }
+  }
+</style>
+
+<header class="topbar">
+  <span class="mark"><span class="dot"></span>FridgeMonitor</span>
+  <span class="sep"></span>
+  <span class="meta">Runbook · produção</span>
+</header>
+
+<div class="intro">
+  <p class="eyebrow">Oracle Cloud · Always Free</p>
+  <h1>Pôr o FridgeMonitor em produção</h1>
+  <p class="lede">
+    Do portátil para um servidor real, <strong>a custo zero</strong> — uma VM Oracle Cloud
+    Always Free (Ampere A1) que fica sempre ligada. No fim, um domínio próprio serve o frontend
+    e a API por HTTPS, com o PostgreSQL ao lado e TLS da Let's Encrypt.
+  </p>
+  <div class="facts">
+    <span class="fact"><b>7</b><span>migrações a aplicar</span></span>
+    <span class="fact"><b>2 OCPU · 12 GB</b><span>Always Free</span></span>
+    <span class="fact"><b>ISRG Root X1</b><span>raiz que o ESP32 já valida</span></span>
+    <span class="fact"><b>443</b><span>ESP32 · Stripe · Twilio</span></span>
+  </div>
+</div>
+
+<div class="layout">
+  <nav class="rail" aria-label="Índice">
+    <h2>Sequência</h2>
+    <ol>
+      <li><a href="#s1"><span class="n">1</span><span>Arquitetura final</span></a></li>
+      <li><a href="#s2"><span class="n">2</span><span>Criar a VM na Oracle</span></a></li>
+      <li><a href="#s3"><span class="n">3</span><span>Preparar o servidor</span></a></li>
+      <li><a href="#s4"><span class="n">4</span><span>Base de dados</span></a></li>
+      <li><a href="#s5"><span class="n">5</span><span>Firewall da VM</span></a></li>
+      <li><a href="#s6"><span class="n">6</span><span>Código e variáveis</span></a></li>
+      <li><a href="#s7"><span class="n">7</span><span>Backend (systemd)</span></a></li>
+      <li><a href="#s8"><span class="n">8</span><span>Frontend</span></a></li>
+      <li><a href="#s9"><span class="n">9</span><span>nginx</span></a></li>
+      <li><a href="#s10"><span class="n">10</span><span>HTTPS</span></a></li>
+      <li><a href="#s11"><span class="n">11</span><span>Backups</span></a></li>
+      <li><a href="#s12"><span class="n">12</span><span>Verificação</span></a></li>
+      <li><a href="#s13"><span class="n">13</span><span>Checklist final</span></a></li>
+      <li><a href="#anexo"><span class="n">A</span><span>Anexo</span></a></li>
+    </ol>
+  </nav>
+
+  <main class="content">
+    <section class="step" id="s1">
+      <div class="step-head"><span class="num">01</span><h2>Arquitetura final</h2></div>
+      <div class="code-wrap diagram">
+        <pre><code>ESP32  ──HTTPS(443)──▶  ┌──────── nginx (TLS Let's Encrypt) ────────┐
+Stripe ──HTTPS(443)──▶  │  app.fridgemonitor.pt/         → React dist │
+Twilio                  │  app.fridgemonitor.pt/api/...  → Node :3000 │
+                        └───────────────────┬───────────────────────┘
+                                            │ 127.0.0.1:5432
+                                       PostgreSQL local</code></pre>
+      </div>
+      <p>
+        O nginx serve os ficheiros estáticos do frontend e faz <em>proxy</em> de <code class="inline">/api</code>
+        para o Node. Domínio único — <strong>same-origin</strong> — significa sem CORS e um só
+        certificado. O webhook do Stripe chega pelo mesmo host que o resto da API.
+      </p>
+    </section>
+
+    <section class="step" id="s2">
+      <div class="step-head"><span class="num">02</span><h2>Criar a VM na Oracle</h2></div>
+      <p>No Console → <strong>Compute → Instances → Create instance</strong>:</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Campo</th><th>Valor</th></tr></thead>
+          <tbody>
+            <tr><td>Image</td><td>Ubuntu 24.04 (aarch64)</td></tr>
+            <tr><td>Shape</td><td><span class="mono">VM.Standard.A1.Flex</span> — 2 OCPU, 12 GB RAM (o total Always Free)</td></tr>
+            <tr><td>Boot volume</td><td>50 GB (padrão; cabe nos 200 GB Always Free)</td></tr>
+            <tr><td>Networking</td><td>Assign a public IPv4 address</td></tr>
+            <tr><td>SSH keys</td><td>Cola a tua chave pública (<span class="mono">~/.ssh/id_ed25519.pub</span>)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul class="tick">
+        <li><b>Reserva o IP público.</b> <em>Resources → Attached VNICs → VNIC → Public IP → Edit → Reserved public IP.</em> Por defeito é efémero e perde-se se a instância for terminada — o teu DNS passaria a apontar para o vazio.</li>
+        <li><b>Abre as portas no VCN.</b> <em>Networking → a tua VCN → Security Lists → Default Security List → Add Ingress Rules:</em> origem <span class="mono">0.0.0.0/0</span>, TCP 80 e 443 (e 22).</li>
+        <li><b>Aponta o DNS.</b> No registrador, registo A em <span class="mono">app</span> e <span class="mono">@</span> para o IP reservado.</li>
+      </ul>
+      <div class="callout warn">
+        <div class="bar"></div>
+        <div class="body">
+          <span class="tag">Armadilha nº 1 da Oracle</span>
+          <p>As imagens vêm com uma firewall <em>dentro</em> da VM a bloquear tudo excepto SSH. Abrir as portas no VCN não chega — ver o passo 5.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="step" id="s3">
+      <div class="step-head"><span class="num">03</span><h2>Preparar o servidor</h2></div>
+      <div class="code-wrap">
+        <button class="copy" type="button">Copiar</button>
+        <pre><code>ssh ubuntu@app.fridgemonitor.pt          <span class="cm"># ou ubuntu@&lt;IP&gt;</span>
+sudo apt update &amp;&amp; sudo apt -y upgrade
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt -y install nodejs git nginx postgresql certbot python3-certbot-nginx
+node -v &amp;&amp; npm -v &amp;&amp; nginx -v</code></pre>
+      </div>
+      <div class="callout info">
+        <div class="bar"></div>
+        <div class="body">
+          <span class="tag">Alternativa à base de dados local</span>
+          <p>Podes saltar o <code class="inline">postgresql</code> e usar Supabase ou Neon (plano grátis). Nesse caso, no passo 6 basta pôr o <code class="inline">DATABASE_URL</code> que eles te dão — o resto do guião é igual.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="step" id="s4">
+      <div class="step-head"><span class="num">04</span><h2>Base de dados</h2></div>
+      <div class="code-wrap">
+        <button class="copy" type="button">Copiar</button>
+        <pre><code>sudo -u postgres psql &lt;&lt;'SQL'
+CREATE USER fridgemonitor WITH PASSWORD 'ESCOLHE_UMA_PASSWORD_FORTE';
+CREATE DATABASE temp_monitor OWNER fridgemonitor;
+SQL</code></pre>
+      </div>
+      <p>Aplica o esquema e <strong>todas</strong> as migrações, por ordem:</p>
+      <div class="code-wrap">
+        <button class="copy" type="button">Copiar</button>
+        <pre><code>cd ~/FridgeMonitorV2
+for f in schema.sql migration_001_haccp_whatsapp.sql migration_002_admin.sql \
+         migration_003_admin_no_restaurant.sql migration_004_device_pairing.sql \
+         migration_005_subscriptions.sql migration_006_email_verification.sql \
+         migration_007_webhook_events.sql ; do
+  echo "== $f"; sudo -u postgres psql -d temp_monitor -f "backend/src/models/$f"
+done</code></pre>
+      </div>
+      <p>Marca a tua conta de administrador (depois de ela existir):</p>
+      <div class="code-wrap">
+        <button class="copy" type="button">Copiar</button>
+        <pre><code>sudo -u postgres psql -d temp_monitor -c \
+  "UPDATE users SET is_admin=TRUE, restaurant_id=NULL WHERE email='o-teu-email@exemplo.pt';"</code></pre>
+      </div>
+    </section>
+
+    <section class="step" id="s5">
+      <div class="step-head"><span class="num">05</span><h2>Firewall dentro da VM</h2></div>
+      <div class="code-wrap">
+        <button class="copy" type="button">Copiar</button>
+        <pre><code>sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80  -j ACCEPT
+sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+sudo netfilter-persistent save</code></pre>
+      </div>
+      <div class="callout info">
+        <div class="bar"></div>
+        <div class="body">
+          <p>Se a imagem usar <code class="inline">nftables</code> em vez de <code class="inline">iptables</code>, corre <code class="inline">sudo nft list ruleset</code> e acrescenta as regras equivalentes. O objetivo é só um: <strong>80 e 443 abertos também dentro da VM</strong>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="step" id="s6">
+      <div class="step-head"><span class="num">06</span><h2>Código e variáveis de ambiente</h2></div>
+      <div class="code-wrap">
+        <button class="copy" type="button">Copiar</button>
+        <pre><code>cd ~
+git clone &lt;URL-DO-REPO&gt; FridgeMonitorV2
+cd FridgeMonitorV2/backend
+npm ci --omit=dev
+cp .env.example .env &amp;&amp; nano .env</code></pre>
+      </div>
+      <p><span class="mono">backend/.env</span> de produção (valores a substituir):</p>
+      <div class="code-wrap">
+        <button class="copy" type="button">Copiar</button>
+        <pre><code>DATABASE_URL=postgresql://fridgemonitor:PASSWORD@localhost:5432/temp_monitor
+JWT_SECRET=<span class="cm">&lt;openssl rand -hex 64&gt;</span>
+JWT_EXPIRES_IN=8h
+PORT=3000
+FRONTEND_ORIGIN=https://app.fridgemonitor.pt
+
+STRIPE_SECRET_KEY=sk_live_...
+STRIPE_PRICE_ID=price_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+
+RESEND_API_KEY=re_...
+RESEND_FROM="FridgeMonitor &lt;nao-responda@fridgemonitor.pt&gt;"
+
+TWILIO_ACCOUNT_SID=AC...
+TWILIO_AUTH_TOKEN=...
+TWILIO_WHATSAPP_FROM=whatsapp:+351...</code></pre>
+      </div>
+      <div class="callout warn">
+        <div class="bar"></div>
+        <div class="body">
+          <span class="tag">Email · Resend</span>
+          <p>Enquanto não verificares o domínio no painel do Resend, o <code class="inline">RESEND_FROM</code> tem de ser <code class="inline">onboarding@resend.dev</code> e <strong>só podes enviar para o email dono da conta</strong>. Verifica o domínio (regista SPF/DKIM/DMARC) antes de teres clientes reais.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="step" id="s7">
+      <div class="step-head"><span class="num">07</span><h2>Arrancar o backend com systemd</h2></div>
+      <p><span class="mono">/etc/systemd/system/fridgemonitor.service</span>:</p>
+      <div class="code-wrap">
+        <button class="copy" type="button">Copiar</button>
+        <pre><code>[Unit]
+Description=FridgeMonitor API
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/FridgeMonitorV2/backend
+ExecStart=/usr/bin/node src/server.js
+Restart=always
+RestartSec=3
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target</code></pre>
+      </div>
+      <div class="code-wrap">
+        <button class="copy" type="button">Copiar</button>
+        <pre><code>sudo systemctl daemon-reload
+sudo systemctl enable --now fridgemonitor
+sudo systemctl status fridgemonitor        <span class="cm"># "active (running)"</span>
+curl -s localhost:3000/health              <span class="cm"># {"status":"ok"}</span></code></pre>
+      </div>
+    </section>
+
+    <section class="step" id="s8">
+      <div class="step-head"><span class="num">08</span><h2>Frontend</h2></div>
+      <p>
+        O Vite <strong>embute</strong> o <code class="inline">VITE_API_URL</code> na altura do <em>build</em> — define-o
+        antes de compilar. Usa o domínio próprio; não deixes vazio, porque um valor vazio cai no
+        <code class="inline">127.0.0.1</code> de desenvolvimento.
+      </p>
+      <div class="code-wrap">
+        <button class="copy" type="button">Copiar</button>
+        <pre><code>cd ~/FridgeMonitorV2/frontend
+echo "VITE_API_URL=https://app.fridgemonitor.pt" &gt; .env.production
+npm ci
+npm run build            <span class="cm"># gera ./dist</span></code></pre>
+      </div>
+    </section>
+
+    <section class="step" id="s9">
+      <div class="step-head"><span class="num">09</span><h2>nginx — estáticos + reverse proxy</h2></div>
+      <p><span class="mono">/etc/nginx/sites-available/fridgemonitor</span>:</p>
+      <div class="code-wrap">
+        <button class="copy" type="button">Copiar</button>
+        <pre><code>server {
+    listen 80;
+    server_name app.fridgemonitor.pt;
+
+    root /home/ubuntu/FridgeMonitorV2/frontend/dist;
+    index index.html;
+
+    location / { try_files $uri $uri/ /index.html; }   <span class="cm"># SPA</span>
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location = /health { proxy_pass http://127.0.0.1:3000; }
+}</code></pre>
+      </div>
+      <div class="code-wrap">
+        <button class="copy" type="button">Copiar</button>
+        <pre><code>sudo ln -s /etc/nginx/sites-available/fridgemonitor /etc/nginx/sites-enabled/
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code></pre>
+      </div>
+    </section>
+
+    <section class="step" id="s10">
+      <div class="step-head"><span class="num">10</span><h2>HTTPS com Let's Encrypt</h2></div>
+      <div class="code-wrap">
+        <button class="copy" type="button">Copiar</button>
+        <pre><code>sudo certbot --nginx -d app.fridgemonitor.pt --redirect \
+  -m o-teu-email@exemplo.pt --agree-tos
+sudo systemctl status certbot.timer        <span class="cm"># renova sozinho</span>
+curl -I https://app.fridgemonitor.pt/health</code></pre>
+      </div>
+      <p>
+        O certificado emitido é da raiz <strong>ISRG Root X1</strong> — exatamente a que o firmware do
+        ESP32 já tem em <code class="inline">ROOT_CA</code>. Não é preciso tocar no firmware além de
+        apontar o <code class="inline">SERVER_HOST</code> para o domínio.
+      </p>
+    </section>
+
+    <section class="step" id="s11">
+      <div class="step-head"><span class="num">11</span><h2>Backups da base de dados</h2></div>
+      <p>
+        Os registos HACCP têm valor legal — não podem perder-se. Um <em>dump</em> diário mais cópia
+        fora do servidor (Cloudflare R2, Backblaze B2 e afins têm plano grátis):
+      </p>
+      <div class="code-wrap">
+        <button class="copy" type="button">Copiar</button>
+        <pre><code>cat &gt; ~/backup-db.sh &lt;&lt;'SH'
+#!/bin/bash
+set -e
+STAMP=$(date +%F)
+PGPASSWORD='PASSWORD' pg_dump -h 127.0.0.1 -U fridgemonitor temp_monitor \
+  | gzip &gt; ~/backups/temp_monitor-$STAMP.sql.gz
+find ~/backups -name 'temp_monitor-*.sql.gz' -mtime +14 -delete
+SH
+chmod +x ~/backup-db.sh
+( crontab -l 2&gt;/dev/null; echo "15 3 * * * /home/ubuntu/backup-db.sh" ) | crontab -</code></pre>
+      </div>
+    </section>
+
+    <section class="step" id="s12">
+      <div class="step-head"><span class="num">12</span><h2>Verificação final</h2></div>
+      <div class="code-wrap">
+        <button class="copy" type="button">Copiar</button>
+        <pre><code>curl -s https://app.fridgemonitor.pt/health        <span class="cm"># {"status":"ok"}</span>
+curl -s -X POST https://app.fridgemonitor.pt/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"teste@exemplo.pt","password":"PasswordForte123","restaurantName":"Teste"}'</code></pre>
+      </div>
+      <ul class="tick">
+        <li>Abre o domínio: landing, registo e login a funcionar.</li>
+        <li><b>Cria uma arca.</b> O <span class="mono">device_token</span> aparece uma só vez — guarda-o.</li>
+        <li><b>ESP32.</b> Aponta o <span class="mono">SERVER_HOST</span> para o domínio com esse token; confirma as leituras no Serial Monitor.</li>
+        <li><b>Email.</b> Confirma que a mensagem de confirmação chega (Resend com domínio verificado).</li>
+        <li><b>Stripe.</b> Cria o endpoint <span class="mono">…/api/billing/webhook</span> e copia o <span class="mono">whsec</span> para o <span class="mono">.env</span>; depois <code class="inline">sudo systemctl restart fridgemonitor</code>.</li>
+      </ul>
+    </section>
+
+    <section class="step" id="s13">
+      <div class="step-head"><span class="num">13</span><h2>Checklist antes de cobrar o primeiro cliente</h2></div>
+      <div class="checklist-head">
+        <div class="progress"><span id="progressBar"></span></div>
+        <span class="progress-label" id="progressLabel">0 de 8</span>
+      </div>
+      <ul class="checklist" id="checklist">
+        <li><label><input type="checkbox" data-k="jwt"><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></span><span class="txt"><code>JWT_SECRET</code> forte e único (não o placeholder)</span></label></li>
+        <li><label><input type="checkbox" data-k="admin"><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></span><span class="txt">Password do admin alterada (saiu do <code>123456</code>)</span></label></li>
+        <li><label><input type="checkbox" data-k="secrets"><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></span><span class="txt"><code>.env</code> nunca commitado; <code>git status</code> limpo de segredos</span></label></li>
+        <li><label><input type="checkbox" data-k="resend"><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></span><span class="txt">Domínio do Resend verificado (SPF/DKIM/DMARC)</span></label></li>
+        <li><label><input type="checkbox" data-k="stripe"><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></span><span class="txt">Stripe em <b>live</b> e webhook de produção com <code>whsec</code></span></label></li>
+        <li><label><input type="checkbox" data-k="legal"><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></span><span class="txt">Termos de Serviço e Política de Privacidade publicados (RGPD)</span></label></li>
+        <li><label><input type="checkbox" data-k="backup"><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></span><span class="txt">Backup diário a correr e <b>restauro testado</b></span></label></li>
+        <li><label><input type="checkbox" data-k="idle"><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></span><span class="txt">Vigiar o aviso da Oracle: VMs <em>idle</em> (&lt;20% em 7 dias) podem ser recuperadas</span></label></li>
+      </ul>
+    </section>
+
+    <section class="step" id="anexo">
+      <div class="step-head"><span class="num">A</span><h2>Anexo — alternativas ao domínio único</h2></div>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Cenário</th><th>Como fica</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>Subdomínios separados<br>(<span class="mono">app.</span> e <span class="mono">api.</span>)</td>
+              <td><span class="mono">VITE_API_URL=https://api.dominio.pt</span> e <span class="mono">FRONTEND_ORIGIN=https://app.dominio.pt</span>; dois certificados; o CORS passa a estar em jogo.</td>
+            </tr>
+            <tr>
+              <td>Frontend na Cloudflare Pages</td>
+              <td>Constrói com <span class="mono">VITE_API_URL=https://app.dominio.pt</span>, serve os estáticos na Pages e deixa só Node + Postgres + nginx (API) na VM. O plano grátis da Pages permite uso comercial — ao contrário do Hobby da Vercel.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<footer class="footer">
+  FridgeMonitor · Guião de Deploy (Oracle Cloud Always Free) · passo-a-passo a partir de <span style="color:var(--accent)">docs/DEPLOY-ORACLE.md</span>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  // --- Botões "copiar" nos blocos de código ---
+  var copies = document.querySelectorAll(".copy");
+  copies.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var wrap = btn.closest(".code-wrap");
+      var code = wrap ? wrap.querySelector("code") : null;
+      if (!code) return;
+      var text = code.innerText;
+
+      function fallbackSelect() {
+        try {
+          var range = document.createRange();
+          range.selectNodeContents(code);
+          var sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+          btn.textContent = "Selecionado · Ctrl+C";
+          btn.classList.add("done");
+        } catch (e) {
+          btn.textContent = "Selecione e copie";
+        }
+        setTimeout(function () {
+          btn.textContent = "Copiar";
+          btn.classList.remove("done");
+        }, 2200);
+      }
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          btn.textContent = "Copiado";
+          btn.classList.add("done");
+          setTimeout(function () {
+            btn.textContent = "Copiar";
+            btn.classList.remove("done");
+          }, 1800);
+        }).catch(fallbackSelect);
+      } else {
+        fallbackSelect();
+      }
+    });
+  });
+
+  // --- Checklist persistente (conveniência por leitor) ---
+  var KEY = "fridgemonitor-deploy-checklist";
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("#checklist input"));
+  var bar = document.getElementById("progressBar");
+  var label = document.getElementById("progressLabel");
+
+  function loadState() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function saveState(state) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state));
+    } catch (e) {
+      /* armazenamento indisponível — a página funciona sem persistir */
+    }
+  }
+  var state = loadState();
+
+  function renderProgress() {
+    var done = boxes.filter(function (b) { return b.checked; }).length;
+    var total = boxes.length;
+    if (bar) bar.style.width = (total ? (done / total) * 100 : 0) + "%";
+    if (label) label.textContent = done + " de " + total;
+  }
+
+  boxes.forEach(function (b) {
+    var k = b.getAttribute("data-k");
+    if (k && state[k]) b.checked = true;
+    b.addEventListener("change", function () {
+      if (!k) return;
+      state[k] = b.checked;
+      saveState(state);
+      renderProgress();
+    });
+  });
+  renderProgress();
+
+  // --- Realce da secção ativa no índice ---
+  var links = Array.prototype.slice.call(document.querySelectorAll(".rail a"));
+  var byId = {};
+  links.forEach(function (a) {
+    var id = a.getAttribute("href").slice(1);
+    byId[id] = a;
+  });
+  var sections = Array.prototype.slice.call(document.querySelectorAll(".step"));
+
+  if ("IntersectionObserver" in window) {
+    var visible = {};
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        visible[en.target.id] = en.isIntersecting ? en.intersectionRatio : 0;
+      });
+      var best = null, bestRatio = 0;
+      Object.keys(visible).forEach(function (id) {
+        if (visible[id] > bestRatio) { bestRatio = visible[id]; best = id; }
+      });
+      if (best && byId[best]) {
+        links.forEach(function (a) { a.classList.remove("active"); });
+        byId[best].classList.add("active");
+      }
+    }, { rootMargin: "-80px 0px -55% 0px", threshold: [0, 0.25, 0.5, 1] });
+    sections.forEach(function (s) { io.observe(s); });
+  }
+
+  // --- Rolagem suave nos links do índice ---
+  links.forEach(function (a) {
+    a.addEventListener("click", function (e) {
+      var id = a.getAttribute("href").slice(1);
+      var target = document.getElementById(id);
+      if (target) {
+        e.preventDefault();
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        history.replaceState(null, "", "#" + id);
+      }
+    });
+  });
+})();
+</script>

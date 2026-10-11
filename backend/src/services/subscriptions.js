@@ -83,6 +83,26 @@ async function restaurantIdForCustomer(customerId) {
   return r.rows[0]?.id ?? null;
 }
 
+// Ids de eventos Stripe mais antigos do que isto podem ser esquecidos: o Stripe
+// só reenvia durante ~3 dias, por isso a janela de dedupe de 30 dias é folgada.
+const EVENT_RETENTION_DAYS = 30;
+
+/**
+ * Apaga os registos de idempotência antigos. O Stripe reentrega eventos durante
+ * poucos dias; guardar tudo para sempre é desnecessário. Chamada periodicamente
+ * (ver server.js).
+ */
+export async function purgeStripeEvents() {
+  const result = await pool.query(
+    `DELETE FROM stripe_events WHERE received_at < NOW() - ($1 || ' days')::interval`,
+    [String(EVENT_RETENTION_DAYS)]
+  );
+  if (result.rowCount > 0) {
+    console.log(`[stripe] ${result.rowCount} evento(s) de webhook antigo(s) removido(s).`);
+  }
+  return result.rowCount;
+}
+
 // Estado legível da subscrição, para a API e para o gate de acesso.
 // Sem estado definido (clientes criados antes da faturação existir) o acesso
 // é concedido por omissão — não queremos bloquear clientes existentes só

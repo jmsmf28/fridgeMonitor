@@ -69,6 +69,14 @@ async function main() {
   check('login devolve 403', blocked.status === 403, `status ${blocked.status}`);
   check('código EMAIL_NOT_VERIFIED', blocked.data.code === 'EMAIL_NOT_VERIFIED', blocked.data.code);
 
+  console.log('\n2.1) Reenvio do email de confirmação');
+  const resend = await req('POST', '/api/auth/resend-verification', { email });
+  check('resend devolve 200', resend.status === 200, `status ${resend.status}`);
+  const resendUnknown = await req('POST', '/api/auth/resend-verification', {
+    email: `ninguem-${suffix}@example.test`,
+  });
+  check('resend não revela emails inexistentes (200 na mesma)', resendUnknown.status === 200, `status ${resendUnknown.status}`);
+
   console.log('\n3) Confirmação de email (token assinado localmente)');
   const u = await pool.query('SELECT id, restaurant_id FROM users WHERE email = $1', [email]);
   if (u.rows[0]) {
@@ -116,7 +124,7 @@ async function main() {
   console.log('\n5) Demonstração entra sem confirmação de email');
   const demo = await req('POST', '/api/auth/demo', { email: `dest-${suffix}@example.test` });
   check('demo devolve 201', demo.status === 201, `status ${demo.status}`);
-  const creds = demo.data.demo; // presente sem SMTP_HOST configurado
+  const creds = demo.data.demo; // presente sem RESEND_API_KEY configurado
   if (creds?.email) {
     const demoLogin = await req('POST', '/api/auth/login', {
       email: creds.email,
@@ -138,7 +146,7 @@ async function main() {
     const dr = await pool.query('SELECT restaurant_id FROM users WHERE email = $1', [creds.email]);
     if (dr.rows[0]?.restaurant_id) createdRestaurantIds.push(dr.rows[0].restaurant_id);
   } else {
-    console.log('  (sem SMTP_HOST: as credenciais deviam vir na resposta — verifica o backend)');
+    console.log('  (sem RESEND_API_KEY: as credenciais deviam vir na resposta — verifica o backend)');
     const dr = await pool.query(
       "SELECT restaurant_id FROM users WHERE email LIKE 'demo-%@demo.fridgemonitor.pt' ORDER BY id DESC LIMIT 1"
     );

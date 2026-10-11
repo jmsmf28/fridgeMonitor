@@ -1,42 +1,33 @@
-import nodemailer from 'nodemailer';
-
 // Envio de emails (verificação de conta, reposição de password, demo).
-// Se o SMTP não estiver configurado, os emails são escritos na consola em vez
-// de enviados — a app continua a funcionar em desenvolvimento.
-
-let transporter = null;
-
-function getTransporter() {
-  if (transporter !== null) return transporter;
-
-  if (process.env.SMTP_HOST) {
-    transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: Number(process.env.SMTP_PORT) || 587,
-      secure: process.env.SMTP_SECURE === 'true',
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS,
-      },
-    });
-  } else {
-    transporter = false; // marca "não configurado" sem repetir o aviso
-  }
-  return transporter;
-}
+// Usa a API HTTPS do Resend (https://resend.com). Se a chave não estiver
+// configurada, os emails são escritos na consola em vez de enviados — a app
+// continua a funcionar em desenvolvimento.
 
 export async function sendMail({ to, subject, text }) {
-  const tx = getTransporter();
-  if (!tx) {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) {
     console.log(`[email:dev] Para: ${to} | ${subject}\n${text}\n`);
-    return { delivered: false, reason: 'smtp_not_configured' };
+    return { delivered: false, reason: 'resend_not_configured' };
   }
-  await tx.sendMail({
-    from: process.env.SMTP_FROM || 'FridgeMonitor <no-reply@fridgemonitor.pt>',
-    to,
-    subject,
-    text,
+
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from: process.env.RESEND_FROM || 'FridgeMonitor <onboarding@resend.dev>',
+      to: [to],
+      subject,
+      text,
+    }),
   });
+
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`Resend respondeu ${res.status}: ${detail}`);
+  }
   return { delivered: true };
 }
 

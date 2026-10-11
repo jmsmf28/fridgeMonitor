@@ -7,12 +7,16 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [unverified, setUnverified] = useState(false);
+  const [resent, setResent] = useState(false);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
+    setUnverified(false);
+    setResent(false);
     setLoading(true);
     try {
       const data = await api.login(email, password);
@@ -26,8 +30,22 @@ export default function Login() {
       navigate(admin ? '/admin' : '/dashboard');
     } catch (err) {
       setError(err.message);
+      // Email por confirmar: mostra um caminho para reenviar o link em vez de
+      // deixar o utilizador num beco sem saída.
+      if (err.code === 'EMAIL_NOT_VERIFIED') setUnverified(true);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleResend() {
+    setResent(false);
+    setError('');
+    try {
+      await api.resendVerification(email);
+      setResent(true);
+    } catch (err) {
+      setError(err.message);
     }
   }
 
@@ -55,6 +73,18 @@ export default function Login() {
         />
 
         {error && <p className="error-text">{error}</p>}
+
+        {unverified && (
+          <p className="field-hint">
+            {resent ? (
+              'Se a conta continuar por confirmar, enviámos um novo link. Confirma a caixa de entrada.'
+            ) : (
+              <button type="button" className="link-button" onClick={handleResend}>
+                Reenviar email de confirmação
+              </button>
+            )}
+          </p>
+        )}
 
         <button type="submit" className="primary-button" disabled={loading}>
           {loading ? 'A entrar…' : 'Entrar'}

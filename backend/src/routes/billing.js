@@ -92,9 +92,27 @@ export async function webhookHandler(req, res) {
   }
 
   try {
+    // Idempotência: o Stripe reentrega eventos (retentativas, reenvios manuais).
+    // O INSERT falha com 23505 se já processámos este event.id — nesse caso
+    // confirmamos sem reprocessar. Feito ANTES de handleStripeEvent para que
+    // uma reentrega não volte a escrever no restaurante.
+    const claim = await pool.query(
+      `INSERT INTO stripe_events (id, type) VALUES ($1, $2)
+       ON CONFLICT (id) DO NOTHING RETURNING id`,
+      [event.id, event.type]
+    );
+    if (claim.rows.length === 0) {
+      return res.json({ received: true, duplicate: true });
+    }
+
     await handleStripeEvent(event);
     res.json({ received: true });
   } catch (err) {
+    // Se falhámos depois de marcar o evento como visto, libertamos a marca para
+    // que a retentativa do Stripe o possa processar de novo.
+    if (event?.id) {
+      await pool.query('DELETE FROM stripe_events WHERE id = $1', [event.id]).catch(() => {});
+    }
     console.error('[stripe] erro a processar webhook:', err);
     // 500 pede ao Stripe para tentar de novo mais tarde.
     res.status(500).end();
