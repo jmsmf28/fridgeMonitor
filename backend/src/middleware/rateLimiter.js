@@ -22,6 +22,15 @@ export const loginLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// Mudança da própria password: limite apertado (exige a password atual, mas
+// não queremos permitir força-bruta a partir de uma sessão aberta).
+export const changePasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 min
+  max: 10,
+  keyGenerator: (req) => (req.user ? 'user:' + req.user.userId : 'ip:' + req.ip),
+  message: { error: 'Demasiadas tentativas. Tenta novamente mais tarde.' },
+});
+
 // API geral (dashboard do utilizador)
 export const apiLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 min

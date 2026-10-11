@@ -8,6 +8,8 @@ import Demo from './components/Demo';
 import Dashboard from './components/Dashboard';
 import AdminBoard from './components/AdminBoard';
 import Landing from './pages/Landing/Landing';
+import Terms from './pages/Legal/Terms';
+import Privacy from './pages/Legal/Privacy';
 import './index.css';
 
 function ProtectedRoute({ children }) {
@@ -35,6 +37,8 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/demo" element={<Demo />} />
+        <Route path="/termos" element={<Terms />} />
+        <Route path="/privacidade" element={<Privacy />} />
         <Route
           path="/dashboard"
           element={

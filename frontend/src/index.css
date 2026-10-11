@@ -375,6 +375,25 @@ a { color: inherit; }
 .whatsapp-actions { display: flex; gap: 0.5rem; margin-top: 0.9rem; }
 .whatsapp-actions .ghost-button:last-child { margin-left: auto; }
 
+/* ---------- Perfil / password ---------- */
+.card-title { font-size: 1.05rem; margin: 0 0 0.4rem; }
+.change-password-card { width: 320px; }
+.profile-card { max-width: 560px; }
+.profile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.profile-grid > div { display: flex; flex-direction: column; }
+
+/* Dados de faturação do cliente (admin, só leitura) */
+.client-profile { margin: 0.2rem 0 0.9rem; }
+.client-profile h4 { margin: 0 0 0.4rem; font-size: 0.9rem; color: var(--navy); }
+.client-profile dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+.client-profile dt { color: var(--muted); font-size: 0.82rem; font-weight: 600; }
+.client-profile dd { margin: 0; font-size: 0.85rem; }
+
 /* ---------- Painel de admin ---------- */
 .client-row {
   background: var(--surface);
@@ -489,6 +508,103 @@ a { color: inherit; }
 .plan-pill.tone-warning { background: #fbf1d6; color: var(--warning); }
 .plan-pill.tone-danger { background: #fbe1de; color: var(--danger); }
 .plan-pill.tone-neutral { background: var(--ice); color: var(--navy); }
+
+/* Escalão atual no painel de subscrição */
+.plan-line { margin: 0.35rem 0 0; font-size: 0.82rem; color: var(--muted); }
+.plan-hint { margin: 0.35rem 0 0; font-size: 0.8rem; color: var(--warning); }
+
+/* Checkbox de consentimento (registo) */
+.consent-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin-top: 1.1rem;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--muted);
+  cursor: pointer;
+}
+.consent-row input { margin: 0.15rem 0 0; flex: none; }
+.consent-row a { color: var(--navy); font-weight: 600; text-decoration: none; }
+.consent-row a:hover { text-decoration: underline; }
+
+/* Rodapé legal (login) */
+.auth-legal {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 1.1rem 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.auth-legal a { color: var(--muted); text-decoration: none; }
+.auth-legal a:hover { color: var(--navy); text-decoration: underline; }
+
+/* ---------- Páginas legais (Termos / Privacidade) ---------- */
+.legal-page {
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--text);
+}
+.legal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 1.1rem clamp(1rem, 5vw, 2.5rem);
+  border-bottom: 1px solid var(--ice-line);
+  background: var(--surface);
+}
+.legal-brand {
+  font-weight: 700;
+  color: var(--navy);
+  text-decoration: none;
+  font-size: 1.02rem;
+}
+.legal-back { color: var(--muted); text-decoration: none; font-size: 0.85rem; font-weight: 600; }
+.legal-back:hover { color: var(--navy); }
+.legal-body {
+  max-width: 72ch;
+  margin: 0 auto;
+  padding: 2.5rem clamp(1rem, 5vw, 2.5rem) 1rem;
+}
+.legal-body h1 {
+  font-size: clamp(1.7rem, 4vw, 2.3rem);
+  color: var(--navy);
+  margin: 0 0 0.3rem;
+}
+.legal-updated { color: var(--muted); font-size: 0.85rem; margin: 0 0 1.5rem; }
+.legal-body h2 {
+  font-size: 1.15rem;
+  color: var(--navy);
+  margin: 2rem 0 0.5rem;
+}
+.legal-body h3 { font-size: 1rem; color: var(--navy); margin: 1.3rem 0 0.4rem; }
+.legal-body p { line-height: 1.65; margin: 0 0 0.9rem; }
+.legal-body ul { line-height: 1.65; margin: 0 0 0.9rem; padding-left: 1.3rem; }
+.legal-body li { margin-bottom: 0.35rem; }
+.legal-body a { color: var(--navy); font-weight: 600; }
+.legal-notice {
+  background: #fbf1d6;
+  border: 1px solid #ecd9a5;
+  border-radius: var(--radius-sm);
+  padding: 0.8rem 1rem;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: #6b5410;
+  margin-bottom: 1.8rem;
+}
+.legal-footer {
+  display: flex;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 2rem 1.5rem 3rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.legal-footer a { color: var(--muted); text-decoration: none; }
+.legal-footer a:hover { color: var(--navy); text-decoration: underline; }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 720px) {

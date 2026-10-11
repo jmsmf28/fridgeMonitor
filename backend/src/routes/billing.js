@@ -8,6 +8,7 @@ import {
   subscriptionState,
   handleStripeEvent,
 } from '../services/subscriptions.js';
+import { planState, publicPlans } from '../services/pricing.js';
 
 const router = express.Router();
 
@@ -20,15 +21,28 @@ async function loadRestaurant(restaurantId) {
   return r.rows[0] || null;
 }
 
+// GET /api/billing/plans — escalões de preço (PÚBLICO, sem autenticação).
+// A landing usa isto para mostrar os preços; os valores são estáticos, por isso
+// a resposta é útil mesmo sem o Stripe configurado.
+router.get('/plans', (req, res) => {
+  res.json({ plans: publicPlans() });
+});
+
 // GET /api/billing/status — estado da subscrição do restaurante do utilizador
 router.get('/status', requireAuth, async (req, res) => {
   if (!isStripeConfigured()) {
-    return res.json({ configured: false, ...subscriptionState({}) });
+    // O plano (escalão + nº de arcas) não depende do Stripe: mostramo-lo na
+    // mesma, para o painel indicar o escalão atual mesmo sem pagamentos ativos.
+    const plan = req.user.restaurantId
+      ? await planState(req.user.restaurantId).catch(() => null)
+      : null;
+    return res.json({ configured: false, ...subscriptionState({}), ...(plan ? { plan } : {}) });
   }
   try {
     const restaurant = await loadRestaurant(req.user.restaurantId);
     if (!restaurant) return res.status(404).json({ error: 'Restaurante não encontrado.' });
-    res.json({ configured: true, ...subscriptionState(restaurant) });
+    const plan = await planState(req.user.restaurantId);
+    res.json({ configured: true, ...subscriptionState(restaurant), plan });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Erro interno.' });
@@ -50,6 +64,9 @@ router.post('/checkout', requireAuth, async (req, res) => {
     const session = await createCheckoutSession(restaurant);
     res.json({ url: session.url });
   } catch (err) {
+    if (err.code === 'OVER_DEVICE_LIMIT') {
+      return res.status(400).json({ error: err.message });
+    }
     console.error(err);
     res.status(500).json({ error: 'Não foi possível iniciar o pagamento.' });
   }

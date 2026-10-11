@@ -107,6 +107,29 @@ export default function Landing() {
         </div>
       </section>
 
+      {/* Preços */}
+      <section className="lp-section lp-pricing" id="precos">
+        <div className="lp-section-head">
+          <h2>{t.pricingTitle}</h2>
+          <p>{t.pricingSub}</p>
+        </div>
+        <div className="lp-pricing-grid">
+          {t.pricing.map((p) => (
+            <article key={p.label} className="lp-price-card">
+              <span className="lp-price-label">{p.label}</span>
+              <p className="lp-price-value">
+                {p.monthly}
+                <span className="lp-price-unit">{t.pricingUnit}</span>
+              </p>
+            </article>
+          ))}
+        </div>
+        <p className="lp-pricing-note">{t.pricingNote}</p>
+        <Link className="lp-pricing-cta" to="/register">
+          {t.ctaButton}
+        </Link>
+      </section>
+
       {/* Contacto */}
       <section className="lp-section lp-contact" id="contacto">
         <div className="lp-section-head">
@@ -125,7 +148,13 @@ export default function Landing() {
       </section>
 
       <footer className="lp-footer">
-        {t.footer} · © {year}
+        <p className="lp-footer-text">
+          {t.footer} · © {year}
+        </p>
+        <nav className="lp-footer-links">
+          <Link to="/termos">Termos de Serviço</Link>
+          <Link to="/privacidade">Política de Privacidade</Link>
+        </nav>
       </footer>
     </div>
   );

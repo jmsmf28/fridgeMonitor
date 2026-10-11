@@ -67,10 +67,10 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
 
-  register: (email, password, restaurantName) =>
+  register: (email, password, restaurantName, acceptedTerms) =>
     request("/api/auth/register", {
       method: "POST",
-      body: JSON.stringify({ email, password, restaurantName }),
+      body: JSON.stringify({ email, password, restaurantName, acceptedTerms }),
     }),
 
   verifyEmail: (token) =>
@@ -95,8 +95,18 @@ export const api = {
   createDemo: (email) =>
     request("/api/auth/demo", { method: "POST", body: JSON.stringify({ email }) }),
 
+  // Muda a password do utilizador com sessão iniciada (exige a atual).
+  changePassword: (currentPassword, newPassword) =>
+    request("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+
   // ---- Faturação (Stripe) ----
   billingStatus: () => request("/api/billing/status"),
+
+  // Escalões de preço (público — usado pela landing).
+  billingPlans: () => request("/api/billing/plans"),
 
   billingCheckout: () => request("/api/billing/checkout", { method: "POST" }),
 
@@ -121,6 +131,10 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ whatsappNumber }),
     }),
+
+  // Perfil / faturação do restaurante (morada, NIF, contactos…).
+  updateRestaurant: (payload) =>
+    request("/api/restaurant", { method: "PATCH", body: JSON.stringify(payload) }),
 
   // ---- Painel de admin ----
   listClients: () => request("/api/admin/clients"),
