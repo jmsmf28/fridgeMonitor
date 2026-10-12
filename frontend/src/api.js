@@ -142,6 +142,13 @@ export const api = {
   createClient: (payload) =>
     request("/api/admin/clients", { method: "POST", body: JSON.stringify(payload) }),
 
+  // O admin retifica o perfil/faturação de um cliente (patch parcial).
+  adminUpdateClient: (restaurantId, payload) =>
+    request(`/api/admin/clients/${restaurantId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
   adminDevices: (restaurantId) => request(`/api/admin/clients/${restaurantId}/devices`),
 
   adminCreateDevice: (restaurantId, payload) =>
