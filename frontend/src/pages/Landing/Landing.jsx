@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useLang } from "./content";
 import { api } from "../../api";
 import "./Landing.css";
+import AIAssistant from "./AIAssistant";
 
 // Carrega a cena 3D de forma lazy — three.js só vai para um chunk separado,
 // baixado apenas quando esta página é visitada (não afeta /login nem /dashboard).
@@ -218,6 +219,8 @@ export default function Landing() {
           <Link to="/privacidade">Política de Privacidade</Link>
         </nav>
       </footer>
+
+      <AIAssistant t={t} />
     </div>
   );
 }
