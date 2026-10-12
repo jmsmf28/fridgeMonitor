@@ -21,3 +21,6 @@ Thumbs.db
 # IDEs
 .idea/
 .vscode/
+
+# Config local do Claude Code (permissões, estado da sessão) — não é do produto
+.claude/
