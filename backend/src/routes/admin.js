@@ -130,6 +130,91 @@ router.post('/clients', async (req, res) => {
   }
 });
 
+// Campos de perfil/faturação que o ADMIN pode corrigir (mesmos do cliente em
+// routes/restaurant.js, mais o whatsapp). O cliente continua a ser o autor
+// principal; o admin só retifica (ex.: dados de faturação errados).
+const CLIENT_PROFILE_FIELDS = {
+  name: { column: 'name', max: 150, required: true },
+  legalName: { column: 'legal_name', max: 200 },
+  taxId: { column: 'tax_id', max: 30 },
+  addressLine: { column: 'address_line', max: 200 },
+  postalCode: { column: 'postal_code', max: 20 },
+  city: { column: 'city', max: 100 },
+  country: { column: 'country', max: 100, fallback: 'Portugal' },
+  contactName: { column: 'contact_name', max: 150 },
+  contactRole: { column: 'contact_role', max: 100 },
+  phone: { column: 'phone', max: 30 },
+  billingEmail: { column: 'billing_email', max: 150 },
+};
+
+const CLIENT_PROFILE_COLUMNS = `id, name, whatsapp_number, legal_name, tax_id, address_line,
+  postal_code, city, country, contact_name, contact_role, phone, billing_email,
+  subscription_status, current_period_end, created_at`;
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// ------------------------------------------------------------------
+// PATCH /api/admin/clients/:restaurantId — o admin retifica o perfil/
+// faturação de um cliente (patch parcial, mesma validação do lado do dono).
+// ------------------------------------------------------------------
+router.patch('/clients/:restaurantId', async (req, res) => {
+  const restaurantId = Number(req.params.restaurantId);
+  if (!Number.isInteger(restaurantId)) {
+    return res.status(400).json({ error: 'Cliente inválido.' });
+  }
+
+  const body = req.body || {};
+  const sets = [];
+  const values = [];
+  let i = 1;
+
+  for (const [key, spec] of Object.entries(CLIENT_PROFILE_FIELDS)) {
+    if (!(key in body)) continue;
+
+    let value = typeof body[key] === 'string' ? body[key].trim() : body[key];
+
+    if (value === '' || value == null) {
+      if (spec.required) {
+        return res.status(400).json({ error: 'O nome do restaurante é obrigatório.' });
+      }
+      value = spec.fallback ?? null;
+    } else {
+      if (typeof value !== 'string') {
+        return res.status(400).json({ error: 'Valores inválidos.' });
+      }
+      if (value.length > spec.max) {
+        return res.status(400).json({ error: `O campo "${key}" é demasiado longo.` });
+      }
+      if (key === 'billingEmail' && !EMAIL_RE.test(value)) {
+        return res.status(400).json({ error: 'Email de faturação inválido.' });
+      }
+    }
+
+    sets.push(`${spec.column} = $${i++}`);
+    values.push(value);
+  }
+
+  if (sets.length === 0) {
+    return res.status(400).json({ error: 'Nada para atualizar.' });
+  }
+
+  values.push(restaurantId);
+
+  try {
+    const result = await pool.query(
+      `UPDATE restaurants SET ${sets.join(', ')} WHERE id = $${i} RETURNING ${CLIENT_PROFILE_COLUMNS}`,
+      values
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Cliente não encontrado.' });
+    }
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Erro interno.' });
+  }
+});
+
 // ------------------------------------------------------------------
 // GET /api/admin/clients/:restaurantId/devices — arcas de um cliente
 // ------------------------------------------------------------------

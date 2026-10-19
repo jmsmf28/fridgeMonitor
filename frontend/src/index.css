@@ -384,7 +384,16 @@ a { color: inherit; }
 
 /* Dados de faturação do cliente (admin, só leitura) */
 .client-profile { margin: 0.2rem 0 0.9rem; }
-.client-profile h4 { margin: 0 0 0.4rem; font-size: 0.9rem; color: var(--navy); }
+.client-profile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.4rem;
+}
+.client-profile-head .ghost-button { padding: 0.25rem 0.7rem; font-size: 0.78rem; }
+.client-profile h4 { margin: 0; font-size: 0.9rem; color: var(--navy); }
+.client-profile.profile-card { margin-bottom: 1.1rem; padding: 1.2rem 1.3rem; }
 .client-profile dl {
   display: grid;
   grid-template-columns: max-content 1fr;
