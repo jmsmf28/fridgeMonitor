@@ -92,6 +92,7 @@ export default function Login() {
       </form>
 
       <div className="auth-links">
+        <Link to="/">← Página inicial</Link>
         <Link to="/register">Criar conta</Link>
         <Link className="muted-link" to="/forgot-password">Esqueci a password</Link>
         <Link className="muted-link" to="/demo">Ver demonstração</Link>
