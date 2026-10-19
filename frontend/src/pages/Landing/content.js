@@ -70,10 +70,12 @@ export const LANG = {
     pricingTitle: "Preços simples, por número de arcas",
     pricingSub: "Subscrição mensal, sem compromisso. Equipamento orçado à parte.",
     pricingUnit: "€/mês",
+    // `key` liga cada escalão ao que a API devolve (services/pricing.js): o
+    // preço mostrado vem de lá, aqui fica só o texto traduzido.
     pricing: [
-      { label: "1–3 arcas", monthly: 29 },
-      { label: "4–10 arcas", monthly: 59 },
-      { label: "11–25 arcas", monthly: 99 },
+      { key: "tier1", label: "1–3 arcas", monthly: 29 },
+      { key: "tier2", label: "4–10 arcas", monthly: 59 },
+      { key: "tier3", label: "11–25 arcas", monthly: 99 },
     ],
     pricingNote:
       "14 dias de teste, sem cartão. Acima de 25 arcas, fala connosco para um orçamento à medida. O equipamento (sensor e instalação) é faturado separadamente.",
@@ -143,9 +145,9 @@ export const LANG = {
     pricingSub: "Monthly subscription, no commitment. Equipment quoted separately.",
     pricingUnit: "€/month",
     pricing: [
-      { label: "1–3 fridges", monthly: 29 },
-      { label: "4–10 fridges", monthly: 59 },
-      { label: "11–25 fridges", monthly: 99 },
+      { key: "tier1", label: "1–3 fridges", monthly: 29 },
+      { key: "tier2", label: "4–10 fridges", monthly: 59 },
+      { key: "tier3", label: "11–25 fridges", monthly: 99 },
     ],
     pricingNote:
       "14-day trial, no card. Above 25 fridges, talk to us for a tailored quote. Equipment (sensor and installation) is billed separately.",

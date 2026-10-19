@@ -1,6 +1,7 @@
-import { Component, lazy, Suspense } from "react";
+import { Component, lazy, Suspense, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useLang } from "./content";
+import { api } from "../../api";
 import "./Landing.css";
 
 // Carrega a cena 3D de forma lazy — three.js só vai para um chunk separado,
@@ -26,9 +27,43 @@ class SceneErrorBoundary extends Component {
   }
 }
 
+// Preços da landing: os valores vivem em backend/src/services/pricing.js e
+// chegam por GET /api/billing/plans. O `content.js` traz a mesma tabela como
+// ponto de partida, para a secção renderizar logo e continuar correta se a API
+// estiver em baixo — o pedido só substitui o preço, nunca o texto traduzido.
+function usePricing(fallback) {
+  const [pricing, setPricing] = useState(fallback);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .billingPlans()
+      .then((data) => {
+        if (!active || !Array.isArray(data?.plans) || data.plans.length === 0) return;
+        setPricing((current) =>
+          current.map((row) => {
+            const match = data.plans.find((p) => p.key === row.key);
+            return match && Number.isFinite(match.monthly)
+              ? { ...row, monthly: match.monthly }
+              : row;
+          })
+        );
+      })
+      .catch(() => {
+        /* API indisponível: fica a tabela do content.js */
+      });
+    return () => {
+      active = false;
+    };
+  }, [fallback]);
+
+  return pricing;
+}
+
 export default function Landing() {
   const { t } = useLang();
   const year = new Date().getFullYear();
+  const pricing = usePricing(t.pricing);
 
   return (
     <div className="lp-page">
@@ -114,7 +149,7 @@ export default function Landing() {
           <p>{t.pricingSub}</p>
         </div>
         <div className="lp-pricing-grid">
-          {t.pricing.map((p) => (
+          {pricing.map((p) => (
             <article key={p.label} className="lp-price-card">
               <span className="lp-price-label">{p.label}</span>
               <p className="lp-price-value">
