@@ -1,27 +1,27 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import Login from './components/Login';
-import Register from './components/Register';
-import VerifyEmail from './components/VerifyEmail';
-import ForgotPassword from './components/ForgotPassword';
-import ResetPassword from './components/ResetPassword';
-import Demo from './components/Demo';
-import Dashboard from './components/Dashboard';
-import AdminBoard from './components/AdminBoard';
-import Landing from './pages/Landing/Landing';
-import Terms from './pages/Legal/Terms';
-import Privacy from './pages/Legal/Privacy';
-import './index.css';
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import Login from "./components/Login";
+import Register from "./components/Register";
+import VerifyEmail from "./components/VerifyEmail";
+import ForgotPassword from "./components/ForgotPassword";
+import ResetPassword from "./components/ResetPassword";
+import Demo from "./components/Demo";
+import Dashboard from "./components/Dashboard";
+import AdminBoard from "./components/AdminBoard";
+import Landing from "./pages/Landing/Landing";
+import Terms from "./pages/Legal/Terms";
+import Privacy from "./pages/Legal/Privacy";
+import "./index.css";
 
 function ProtectedRoute({ children }) {
-  const isAuthenticated = Boolean(sessionStorage.getItem('token'));
+  const isAuthenticated = Boolean(sessionStorage.getItem("token"));
   return isAuthenticated ? children : <Navigate to="/login" replace />;
 }
 
 // Só administradores. Isto é apenas UI — a autorização real é feita no backend
 // (requireAdmin); aqui só evitamos mostrar a página a quem não é admin.
 function AdminRoute({ children }) {
-  const authed = Boolean(sessionStorage.getItem('token'));
-  const admin = sessionStorage.getItem('isAdmin') === '1';
+  const authed = Boolean(sessionStorage.getItem("token"));
+  const admin = sessionStorage.getItem("isAdmin") === "1";
   if (!authed) return <Navigate to="/login" replace />;
   return admin ? children : <Navigate to="/dashboard" replace />;
 }

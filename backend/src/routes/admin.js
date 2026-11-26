@@ -4,10 +4,11 @@ import bcrypt from 'bcrypt';
 import { pool } from '../db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { generatePairingCode } from '../services/pairing.js';
+import { sanitizeBody, validateEmail, sanitizeNumber } from '../middleware-sanitize.js';
 
 const router = express.Router();
 // Todas as rotas de administração exigem um utilizador autenticado E admin.
-router.use(requireAuth, requireAdmin);
+router.use(requireAuth, requireAdmin, sanitizeBody('name', 'legalName', 'taxId', 'addressLine', 'postalCode', 'city', 'country', 'contactName', 'contactRole', 'phone', 'billingEmail'));
 
 // ------------------------------------------------------------------
 // Fabricante: provisiona uma arca SEM dono, pronta a emparelhar.
@@ -158,8 +159,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // faturação de um cliente (patch parcial, mesma validação do lado do dono).
 // ------------------------------------------------------------------
 router.patch('/clients/:restaurantId', async (req, res) => {
-  const restaurantId = Number(req.params.restaurantId);
-  if (!Number.isInteger(restaurantId)) {
+  const restaurantId = parseInt(req.params.restaurantId, 10);
+  if (isNaN(restaurantId)) {
     return res.status(400).json({ error: 'Cliente inválido.' });
   }
 
@@ -185,8 +186,23 @@ router.patch('/clients/:restaurantId', async (req, res) => {
       if (value.length > spec.max) {
         return res.status(400).json({ error: `O campo "${key}" é demasiado longo.` });
       }
-      if (key === 'billingEmail' && !EMAIL_RE.test(value)) {
-        return res.status(400).json({ error: 'Email de faturação inválido.' });
+      if (key === 'billingEmail') {
+        if (!EMAIL_RE.test(value)) {
+          return res.status(400).json({ error: 'Email de faturação inválido.' });
+        }
+        // Verifica se o email já está em uso por OUTRO restaurante
+        try {
+          const emailCheck = await pool.query(
+            'SELECT id FROM restaurants WHERE billing_email = $1 AND id != $2',
+            [value.toLowerCase(), restaurantId]
+          );
+          if (emailCheck.rows.length > 0) {
+            return res.status(409).json({ error: 'Este email de faturação já está em uso por outro cliente.' });
+          }
+        } catch (err) {
+          console.error(err);
+          return res.status(500).json({ error: 'Erro ao validar email.' });
+        }
       }
     }
 
@@ -219,7 +235,10 @@ router.patch('/clients/:restaurantId', async (req, res) => {
 // GET /api/admin/clients/:restaurantId/devices — arcas de um cliente
 // ------------------------------------------------------------------
 router.get('/clients/:restaurantId/devices', async (req, res) => {
-  const restaurantId = Number(req.params.restaurantId);
+  const restaurantId = parseInt(req.params.restaurantId, 10);
+  if (isNaN(restaurantId)) {
+    return res.status(400).json({ error: 'Cliente inválido.' });
+  }
 
   try {
     const restaurantCheck = await pool.query('SELECT id FROM restaurants WHERE id = $1', [restaurantId]);
@@ -244,7 +263,10 @@ router.get('/clients/:restaurantId/devices', async (req, res) => {
 // (mesma lógica do POST /api/devices do dono, mas para UM restaurante indicado)
 // ------------------------------------------------------------------
 router.post('/clients/:restaurantId/devices', async (req, res) => {
-  const restaurantId = Number(req.params.restaurantId);
+  const restaurantId = parseInt(req.params.restaurantId, 10);
+  if (isNaN(restaurantId)) {
+    return res.status(400).json({ error: 'Cliente inválido.' });
+  }
   const { name, deviceType, minTemp, maxTemp } = req.body;
 
   if (!name) return res.status(400).json({ error: 'Nome é obrigatório.' });
@@ -290,8 +312,11 @@ router.post('/clients/:restaurantId/devices', async (req, res) => {
 // GET /api/admin/clients/:restaurantId/devices/:deviceId/logs — leituras
 // ------------------------------------------------------------------
 router.get('/clients/:restaurantId/devices/:deviceId/logs', async (req, res) => {
-  const restaurantId = Number(req.params.restaurantId);
-  const deviceId = Number(req.params.deviceId);
+  const restaurantId = parseInt(req.params.restaurantId, 10);
+  const deviceId = parseInt(req.params.deviceId, 10);
+  if (isNaN(restaurantId) || isNaN(deviceId)) {
+    return res.status(400).json({ error: 'Parâmetros inválidos.' });
+  }
   const limit = Math.min(Number(req.query.limit) || 100, 1000);
 
   try {
@@ -313,6 +338,39 @@ router.get('/clients/:restaurantId/devices/:deviceId/logs', async (req, res) => 
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Erro interno.' });
+  }
+});
+
+// ------------------------------------------------------------------
+// DELETE /api/admin/clients/:restaurantId — elimina um cliente
+// ------------------------------------------------------------------
+router.delete('/clients/:restaurantId', async (req, res) => {
+  const restaurantId = parseInt(req.params.restaurantId, 10);
+  if (isNaN(restaurantId)) {
+    return res.status(400).json({ error: 'Cliente inválido.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const restaurantCheck = await client.query('SELECT id, name FROM restaurants WHERE id = $1', [restaurantId]);
+    if (restaurantCheck.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Cliente não encontrado.' });
+    }
+
+    // Remover cliente e tudo o que lhe está associado (cascata na BD)
+    await client.query('DELETE FROM restaurants WHERE id = $1', [restaurantId]);
+
+    await client.query('COMMIT');
+    res.json({ success: true, message: `Cliente "${restaurantCheck.rows[0].name}" eliminado com sucesso.` });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error(err);
+    res.status(500).json({ error: 'Erro interno.' });
+  } finally {
+    client.release();
   }
 });
 

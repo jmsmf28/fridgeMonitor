@@ -27,16 +27,17 @@ const PLAN_LABELS = {
 
 export function planLabel(client) {
   if (!client.subscription_status) return 'Sem plano';
-  return PLAN_LABELS[client.subscription_status] || client.subscription_status;
+  return PLAN_LABELS[client.subscription_status] || `Desconhecido (${client.subscription_status})`;
 }
 
 export function planTone(client) {
   const s = client.subscription_status;
   if (s === 'active' || s === 'trialing') {
-    // Um teste já expirado deixa de dar acesso.
+    // Um teste já expirado (ou sem data de fim, por segurança) deixa de dar acesso.
+    if (s === 'trialing' && !client.current_period_end) return 'warning';
+
     const expired =
       s === 'trialing' &&
-      client.current_period_end &&
       new Date(client.current_period_end).getTime() < Date.now();
     return expired ? 'warning' : 'ok';
   }

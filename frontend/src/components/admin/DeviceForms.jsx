@@ -29,7 +29,13 @@ export function AddDeviceForm({ restaurantId, onCreated }) {
       setError('Dá um nome à arca (ex: "Arca 1 - Cozinha").');
       return;
     }
-    if (Number(minTemp) >= Number(maxTemp)) {
+    const min = Number(minTemp);
+    const max = Number(maxTemp);
+    if (!Number.isFinite(min) || !Number.isFinite(max)) {
+      setError('As temperaturas têm de ser números válidos.');
+      return;
+    }
+    if (min >= max) {
       setError('O limite mínimo tem de ser menor que o máximo.');
       return;
     }

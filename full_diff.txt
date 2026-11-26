@@ -1,0 +1,1393 @@
+diff --git a/.claude/settings.local.json b/.claude/settings.local.json
+deleted file mode 100644
+index e4ea1cf..0000000
+--- a/.claude/settings.local.json
++++ /dev/null
+@@ -1,49 +0,0 @@
+-{
+-  "permissions": {
+-    "allow": [
+-      "Bash(curl *)",
+-      "Bash(npm run *)",
+-      "Bash(npm ls *)",
+-      "Bash(node -e \"const t = require\\('./node_modules/troika-three-text/package.json'\\); console.log\\('troika version:', t.version\\);\")",
+-      "Bash(cd *)",
+-      "Bash(node -e \"const p=require\\('./package.json'\\); console.log\\(JSON.stringify\\(p.scripts,null,2\\)\\)\")",
+-      "Bash(node -e \"process.stdout.write\\(require\\('./_tokens.json'\\).admin\\)\")",
+-      "Bash(rm -f _mint-token.mjs _tokens.json)",
+-      "Bash(rm -f /tmp/mint-test-token.mjs /tmp/tokens.json)",
+-      "WebSearch",
+-      "Bash(npm install *)",
+-      "Bash(node scripts/generate-next-steps-pdf.mjs)",
+-      "Bash(node --input-type=module -e ' *)",
+-      "Bash(node --use-system-ca --input-type=module -e ' *)",
+-      "Bash(getent hosts *)",
+-      "Bash(nslookup smtp.resend.com)",
+-      "Bash(timeout 15 openssl s_client -connect smtp.resend.com:465 -servername smtp.resend.com)",
+-      "Bash(export NODE_EXTRA_CA_CERTS=\"C:/Users/HP/AppData/Local/FridgeMonitor/avg-root.cer\")",
+-      "Bash(timeout 15 openssl s_client -connect api.resend.com:443 -servername api.resend.com)",
+-      "Bash(node --check src/services/email.js)",
+-      "Bash(AVG_CA_CERT='' node --input-type=module -e ' *)",
+-      "Bash(npm uninstall *)",
+-      "Bash(node --check src/routes/auth.js)",
+-      "Bash(node --check scripts/smoke-selfservice.mjs)",
+-      "WebFetch(domain:docs.fly.io)",
+-      "WebFetch(domain:railway.com)",
+-      "WebFetch(domain:developers.cloudflare.com)",
+-      "WebFetch(domain:www.oracle.com)",
+-      "Bash(node scripts/generate-deploy-pdf.mjs)",
+-      "Bash(node -e ' *)",
+-      "Bash(node --check scripts_tmp_check.mjs)",
+-      "Bash(rm scripts_tmp_check.mjs)",
+-      "Bash(export PGPASSWORD=postgres)",
+-      "Bash(psql -U postgres -h localhost -d temp_monitor -c \"\\\\d users\")",
+-      "Read(//c/Program Files/PostgreSQL/18/bin/**)",
+-      "Read(//c/Program Files/PostgreSQL/**)",
+-      "Bash(\"C:/Programas/PostgreSQL/18/bin/psql.exe\" -U postgres -h localhost -d temp_monitor -c \"\\\\d users\")",
+-      "Bash(export *)",
+-      "Bash(PGPASSWORD=postgres \"C:/Programas/PostgreSQL/18/bin/psql.exe\" -U postgres -h localhost -d temp_monitor -f src/models/migration_009_restaurant_profile.sql)",
+-      "Bash(PGPASSWORD=postgres \"C:/Programas/PostgreSQL/18/bin/psql.exe\" -U postgres -h localhost -d temp_monitor -c \"\\\\d restaurants\")",
+-      "Bash(node --input-type=module -e \"import bcrypt from 'bcrypt'; console.log\\(await bcrypt.hash\\('TestePass123', 12\\)\\);\")",
+-      "Bash(bash -c ' *)",
+-      "Bash(git commit *)"
+-    ]
+-  }
+-}
+diff --git a/.gitignore b/.gitignore
+index 26d4fe8..c3f87ff 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -20,4 +20,9 @@ Thumbs.db
+ 
+ # IDEs
+ .idea/
+-.vscode/
+\ No newline at end of file
++.vscode/
++
++# Config local do Claude Code (permissões, estado da sessão) — não é do produto
++.claude/
++.claude-flow/
++.claude/settings.local.json
+\ No newline at end of file
+diff --git a/backend/src/routes/admin.js b/backend/src/routes/admin.js
+index fbe90b0..7430724 100644
+--- a/backend/src/routes/admin.js
++++ b/backend/src/routes/admin.js
+@@ -130,6 +130,91 @@ router.post('/clients', async (req, res) => {
+   }
+ });
+ 
++// Campos de perfil/faturação que o ADMIN pode corrigir (mesmos do cliente em
++// routes/restaurant.js, mais o whatsapp). O cliente continua a ser o autor
++// principal; o admin só retifica (ex.: dados de faturação errados).
++const CLIENT_PROFILE_FIELDS = {
++  name: { column: 'name', max: 150, required: true },
++  legalName: { column: 'legal_name', max: 200 },
++  taxId: { column: 'tax_id', max: 30 },
++  addressLine: { column: 'address_line', max: 200 },
++  postalCode: { column: 'postal_code', max: 20 },
++  city: { column: 'city', max: 100 },
++  country: { column: 'country', max: 100, fallback: 'Portugal' },
++  contactName: { column: 'contact_name', max: 150 },
++  contactRole: { column: 'contact_role', max: 100 },
++  phone: { column: 'phone', max: 30 },
++  billingEmail: { column: 'billing_email', max: 150 },
++};
++
++const CLIENT_PROFILE_COLUMNS = `id, name, whatsapp_number, legal_name, tax_id, address_line,
++  postal_code, city, country, contact_name, contact_role, phone, billing_email,
++  subscription_status, current_period_end, created_at`;
++
++const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
++
++// ------------------------------------------------------------------
++// PATCH /api/admin/clients/:restaurantId — o admin retifica o perfil/
++// faturação de um cliente (patch parcial, mesma validação do lado do dono).
++// ------------------------------------------------------------------
++router.patch('/clients/:restaurantId', async (req, res) => {
++  const restaurantId = Number(req.params.restaurantId);
++  if (!Number.isInteger(restaurantId)) {
++    return res.status(400).json({ error: 'Cliente inválido.' });
++  }
++
++  const body = req.body || {};
++  const sets = [];
++  const values = [];
++  let i = 1;
++
++  for (const [key, spec] of Object.entries(CLIENT_PROFILE_FIELDS)) {
++    if (!(key in body)) continue;
++
++    let value = typeof body[key] === 'string' ? body[key].trim() : body[key];
++
++    if (value === '' || value == null) {
++      if (spec.required) {
++        return res.status(400).json({ error: 'O nome do restaurante é obrigatório.' });
++      }
++      value = spec.fallback ?? null;
++    } else {
++      if (typeof value !== 'string') {
++        return res.status(400).json({ error: 'Valores inválidos.' });
++      }
++      if (value.length > spec.max) {
++        return res.status(400).json({ error: `O campo "${key}" é demasiado longo.` });
++      }
++      if (key === 'billingEmail' && !EMAIL_RE.test(value)) {
++        return res.status(400).json({ error: 'Email de faturação inválido.' });
++      }
++    }
++
++    sets.push(`${spec.column} = $${i++}`);
++    values.push(value);
++  }
++
++  if (sets.length === 0) {
++    return res.status(400).json({ error: 'Nada para atualizar.' });
++  }
++
++  values.push(restaurantId);
++
++  try {
++    const result = await pool.query(
++      `UPDATE restaurants SET ${sets.join(', ')} WHERE id = $${i} RETURNING ${CLIENT_PROFILE_COLUMNS}`,
++      values
++    );
++    if (result.rows.length === 0) {
++      return res.status(404).json({ error: 'Cliente não encontrado.' });
++    }
++    res.json(result.rows[0]);
++  } catch (err) {
++    console.error(err);
++    res.status(500).json({ error: 'Erro interno.' });
++  }
++});
++
+ // ------------------------------------------------------------------
+ // GET /api/admin/clients/:restaurantId/devices — arcas de um cliente
+ // ------------------------------------------------------------------
+diff --git a/frontend/src/api.js b/frontend/src/api.js
+index 0661d45..82cef62 100644
+--- a/frontend/src/api.js
++++ b/frontend/src/api.js
+@@ -142,6 +142,13 @@ export const api = {
+   createClient: (payload) =>
+     request("/api/admin/clients", { method: "POST", body: JSON.stringify(payload) }),
+ 
++  // O admin retifica o perfil/faturação de um cliente (patch parcial).
++  adminUpdateClient: (restaurantId, payload) =>
++    request(`/api/admin/clients/${restaurantId}`, {
++      method: "PATCH",
++      body: JSON.stringify(payload),
++    }),
++
+   adminDevices: (restaurantId) => request(`/api/admin/clients/${restaurantId}/devices`),
+ 
+   adminCreateDevice: (restaurantId, payload) =>
+diff --git a/frontend/src/components/AdminBoard.jsx b/frontend/src/components/AdminBoard.jsx
+index 8520161..f98c8a3 100644
+--- a/frontend/src/components/AdminBoard.jsx
++++ b/frontend/src/components/AdminBoard.jsx
+@@ -1,53 +1,10 @@
+ import { useEffect, useState, useCallback } from 'react';
+ import { useNavigate } from 'react-router-dom';
+ import { api, clearToken } from '../api';
+-import TemperatureChart from './TemperatureChart';
+ import ChangePasswordForm from './ChangePasswordForm';
+-
+-// "há X min" a partir de um timestamp (mesmo helper do Dashboard)
+-function timeAgo(ts) {
+-  if (!ts) return 'sem atividade';
+-  const mins = Math.floor((Date.now() - new Date(ts).getTime()) / 60000);
+-  if (mins < 1) return 'há instantes';
+-  if (mins === 1) return 'há 1 min';
+-  if (mins < 60) return `há ${mins} min`;
+-  const h = Math.floor(mins / 60);
+-  if (h === 1) return 'há 1 h';
+-  const d = Math.floor(h / 24);
+-  if (d === 1) return 'há 1 dia';
+-  return `há ${d} dias`;
+-}
+-
+-// Estado do plano de um cliente (para o admin ver quem está a pagar / em teste).
+-const PLAN_LABELS = {
+-  trialing: 'Em teste',
+-  active: 'Ativo',
+-  demo: 'Demonstração',
+-  past_due: 'Em atraso',
+-  canceled: 'Cancelado',
+-  unpaid: 'Por pagar',
+-  incomplete: 'Incompleto',
+-};
+-
+-function planLabel(client) {
+-  if (!client.subscription_status) return 'Sem plano';
+-  return PLAN_LABELS[client.subscription_status] || client.subscription_status;
+-}
+-
+-function planTone(client) {
+-  const s = client.subscription_status;
+-  if (s === 'active' || s === 'trialing') {
+-    // Um teste já expirado deixa de dar acesso.
+-    const expired =
+-      s === 'trialing' &&
+-      client.current_period_end &&
+-      new Date(client.current_period_end).getTime() < Date.now();
+-    return expired ? 'warning' : 'ok';
+-  }
+-  if (s === 'demo') return 'neutral';
+-  if (!s) return 'neutral';
+-  return 'danger';
+-}
++import ClientDetail from './admin/ClientDetail';
++import { ProvisionDeviceForm } from './admin/DeviceForms';
++import { timeAgo, planLabel, planTone } from './admin/helpers';
+ 
+ // Formulário de "novo cliente" (restaurante + dono)
+ function AddClientForm({ onCreated }) {
+@@ -139,391 +96,6 @@ function AddClientForm({ onCreated }) {
+   );
+ }
+ 
+-// Formulário de "nova arca" para um cliente (mostra o token uma única vez)
+-function AddDeviceForm({ restaurantId, onCreated }) {
+-  const [name, setName] = useState('');
+-  const [deviceType, setDeviceType] = useState('refrigeration');
+-  const [minTemp, setMinTemp] = useState(0);
+-  const [maxTemp, setMaxTemp] = useState(5);
+-  const [error, setError] = useState('');
+-  const [loading, setLoading] = useState(false);
+-  const [created, setCreated] = useState(null);
+-
+-  function handleTypeChange(type) {
+-    setDeviceType(type);
+-    if (type === 'freezer') {
+-      setMinTemp(-30);
+-      setMaxTemp(-18);
+-    } else {
+-      setMinTemp(0);
+-      setMaxTemp(5);
+-    }
+-  }
+-
+-  async function handleSubmit(e) {
+-    e.preventDefault();
+-    setError('');
+-    if (!name.trim()) {
+-      setError('Dá um nome à arca (ex: "Arca 1 - Cozinha").');
+-      return;
+-    }
+-    if (Number(minTemp) >= Number(maxTemp)) {
+-      setError('O limite mínimo tem de ser menor que o máximo.');
+-      return;
+-    }
+-    setLoading(true);
+-    try {
+-      const device = await api.adminCreateDevice(restaurantId, {
+-        name: name.trim(),
+-        deviceType,
+-        minTemp: Number(minTemp),
+-        maxTemp: Number(maxTemp),
+-      });
+-      setCreated(device);
+-      setName('');
+-      onCreated?.();
+-    } catch (err) {
+-      setError(err.message);
+-    } finally {
+-      setLoading(false);
+-    }
+-  }
+-
+-  if (created) {
+-    return (
+-      <div className="add-fridge-card">
+-        <h2>Arca "{created.name}" criada</h2>
+-        <p className="device-range">
+-          Copia este token agora — não voltará a ser mostrado. Cola-o em <code>DEVICE_TOKEN</code> no
+-          firmware do ESP32.
+-        </p>
+-        <code className="token-box">{created.device_token}</code>
+-        <button className="primary-button" onClick={() => setCreated(null)}>
+-          Concluído
+-        </button>
+-      </div>
+-    );
+-  }
+-
+-  return (
+-    <form className="add-fridge-card" onSubmit={handleSubmit}>
+-      <h2>Nova arca</h2>
+-
+-      <label htmlFor="admin-fridge-name">Nome</label>
+-      <input
+-        id="admin-fridge-name"
+-        type="text"
+-        placeholder="Arca 1 - Cozinha"
+-        value={name}
+-        onChange={(e) => setName(e.target.value)}
+-        required
+-      />
+-
+-      <label>Tipo de equipamento</label>
+-      <div className="type-toggle">
+-        <button
+-          type="button"
+-          className={deviceType === 'refrigeration' ? 'active' : ''}
+-          onClick={() => handleTypeChange('refrigeration')}
+-        >
+-          Refrigeração (0°C–5°C)
+-        </button>
+-        <button
+-          type="button"
+-          className={deviceType === 'freezer' ? 'active' : ''}
+-          onClick={() => handleTypeChange('freezer')}
+-        >
+-          Congelação (≤ -18°C)
+-        </button>
+-      </div>
+-
+-      <div className="range-fields">
+-        <div>
+-          <label htmlFor="admin-fridge-min">Temp. mínima (°C)</label>
+-          <input
+-            id="admin-fridge-min"
+-            type="number"
+-            step="0.5"
+-            value={minTemp}
+-            onChange={(e) => setMinTemp(e.target.value)}
+-          />
+-        </div>
+-        <div>
+-          <label htmlFor="admin-fridge-max">Temp. máxima (°C)</label>
+-          <input
+-            id="admin-fridge-max"
+-            type="number"
+-            step="0.5"
+-            value={maxTemp}
+-            onChange={(e) => setMaxTemp(e.target.value)}
+-          />
+-        </div>
+-      </div>
+-
+-      {error && <p className="error-text">{error}</p>}
+-
+-      <button type="submit" className="primary-button" disabled={loading}>
+-        {loading ? 'A criar…' : 'Criar arca'}
+-      </button>
+-    </form>
+-  );
+-}
+-
+-// Provisionar uma arca de fábrica (sem dono). Mostra o código de
+-// emparelhamento (para a etiqueta) e o device_token (para o firmware).
+-function ProvisionDeviceForm({ onProvisioned }) {
+-  const [label, setLabel] = useState('');
+-  const [deviceType, setDeviceType] = useState('refrigeration');
+-  const [created, setCreated] = useState(null);
+-  const [error, setError] = useState('');
+-  const [loading, setLoading] = useState(false);
+-
+-  async function handleSubmit(e) {
+-    e.preventDefault();
+-    setError('');
+-    setLoading(true);
+-    try {
+-      const device = await api.adminProvisionDevice({ label: label.trim(), deviceType });
+-      setCreated(device);
+-      setLabel('');
+-      onProvisioned?.();
+-    } catch (err) {
+-      setError(err.message);
+-    } finally {
+-      setLoading(false);
+-    }
+-  }
+-
+-  if (created) {
+-    return (
+-      <div className="add-fridge-card">
+-        <h2>Arca de fábrica #{created.id} criada</h2>
+-        <p className="device-range">
+-          Imprime o <strong>código de emparelhamento</strong> na etiqueta do equipamento e grava o{' '}
+-          <strong>device token</strong> no firmware. O token nunca vai para o cliente.
+-        </p>
+-        <label>Código de emparelhamento (etiqueta)</label>
+-        <code className="token-box">{created.pairing_code}</code>
+-        <label>Device token (firmware)</label>
+-        <code className="token-box">{created.device_token}</code>
+-        <button className="primary-button" onClick={() => setCreated(null)}>Concluído</button>
+-      </div>
+-    );
+-  }
+-
+-  return (
+-    <form className="add-fridge-card" onSubmit={handleSubmit}>
+-      <h2>Provisionar arca (fábrica)</h2>
+-      <p className="device-range">
+-        Cria uma arca sem dono, pronta a ser emparelhada por um cliente com o código da etiqueta.
+-      </p>
+-
+-      <label htmlFor="prov-label">Etiqueta interna (opcional)</label>
+-      <input
+-        id="prov-label"
+-        type="text"
+-        placeholder="Lote 2026-01 / caixa 12"
+-        value={label}
+-        onChange={(e) => setLabel(e.target.value)}
+-      />
+-
+-      <label>Tipo de equipamento</label>
+-      <div className="type-toggle">
+-        <button
+-          type="button"
+-          className={deviceType === 'refrigeration' ? 'active' : ''}
+-          onClick={() => setDeviceType('refrigeration')}
+-        >
+-          Refrigeração
+-        </button>
+-        <button
+-          type="button"
+-          className={deviceType === 'freezer' ? 'active' : ''}
+-          onClick={() => setDeviceType('freezer')}
+-        >
+-          Congelação
+-        </button>
+-      </div>
+-
+-      {error && <p className="error-text">{error}</p>}
+-
+-      <button type="submit" className="primary-button" disabled={loading}>
+-        {loading ? 'A gerar…' : 'Gerar código + token'}
+-      </button>
+-    </form>
+-  );
+-}
+-
+-// Dados de perfil/faturação do cliente (só leitura) — para emitir a fatura.
+-// O cliente preenche-os no dashboard em "Os meus dados"; o admin não edita.
+-function ClientProfileBlock({ client }) {
+-  const address = [
+-    client.address_line,
+-    [client.postal_code, client.city].filter(Boolean).join(' '),
+-  ]
+-    .filter(Boolean)
+-    .join(', ');
+-
+-  const hasAny =
+-    client.legal_name ||
+-    client.tax_id ||
+-    address ||
+-    client.contact_name ||
+-    client.phone ||
+-    client.billing_email ||
+-    client.whatsapp_number;
+-
+-  if (!hasAny) {
+-    return (
+-      <p className="light-sub">
+-        Sem dados de faturação. O cliente pode preenchê-los no dashboard em "Os meus dados".
+-      </p>
+-    );
+-  }
+-
+-  return (
+-    <div className="client-profile">
+-      <h4>Dados de faturação</h4>
+-      <dl>
+-        {client.legal_name && (
+-          <>
+-            <dt>Razão social</dt>
+-            <dd>{client.legal_name}</dd>
+-          </>
+-        )}
+-        {client.tax_id && (
+-          <>
+-            <dt>NIF</dt>
+-            <dd>{client.tax_id}</dd>
+-          </>
+-        )}
+-        {address && (
+-          <>
+-            <dt>Morada</dt>
+-            <dd>
+-              {address}
+-              {client.country ? `, ${client.country}` : ''}
+-            </dd>
+-          </>
+-        )}
+-        {client.contact_name && (
+-          <>
+-            <dt>Contacto</dt>
+-            <dd>
+-              {client.contact_name}
+-              {client.contact_role ? ` (${client.contact_role})` : ''}
+-            </dd>
+-          </>
+-        )}
+-        {client.phone && (
+-          <>
+-            <dt>Telefone</dt>
+-            <dd>{client.phone}</dd>
+-          </>
+-        )}
+-        {client.billing_email && (
+-          <>
+-            <dt>Email de faturação</dt>
+-            <dd>{client.billing_email}</dd>
+-          </>
+-        )}
+-        {client.whatsapp_number && (
+-          <>
+-            <dt>WhatsApp</dt>
+-            <dd>{client.whatsapp_number}</dd>
+-          </>
+-        )}
+-      </dl>
+-    </div>
+-  );
+-}
+-
+-// Detalhe de um cliente: as suas arcas + mini-gráficos de leituras
+-function ClientDetail({ client }) {
+-  const [devices, setDevices] = useState(null);
+-  const [logsByDevice, setLogsByDevice] = useState({});
+-  const [error, setError] = useState('');
+-  const [showAddDevice, setShowAddDevice] = useState(false);
+-
+-  const load = useCallback(async () => {
+-    setError('');
+-    try {
+-      const list = await api.adminDevices(client.id);
+-      setDevices(list);
+-      const entries = await Promise.all(
+-        list.map(async (d) => [d.id, await api.adminLogs(client.id, d.id, 60)])
+-      );
+-      setLogsByDevice(Object.fromEntries(entries));
+-    } catch (err) {
+-      setError(err.message);
+-    }
+-  }, [client.id]);
+-
+-  useEffect(() => {
+-    load();
+-  }, [load]);
+-
+-  if (devices === null && !error) {
+-    return <p className="light-sub">A carregar arcas…</p>;
+-  }
+-
+-  return (
+-    <div className="admin-devices">
+-      <ClientProfileBlock client={client} />
+-      {error && <p className="error-text">{error}</p>}
+-
+-      {!showAddDevice && (
+-        <button
+-          className="ghost-button add-fridge-toggle"
+-          onClick={() => setShowAddDevice(true)}
+-        >
+-          + Adicionar arca a este cliente
+-        </button>
+-      )}
+-      {showAddDevice && (
+-        <AddDeviceForm
+-          restaurantId={client.id}
+-          onCreated={() => {
+-            setShowAddDevice(false);
+-            load();
+-          }}
+-        />
+-      )}
+-
+-      {devices && devices.length === 0 && (
+-        <p className="light-sub">Este cliente ainda não tem arcas registadas.</p>
+-      )}
+-
+-      {devices && devices.length > 0 && (
+-        <div className="device-grid">
+-          {devices.map((device) => {
+-            const logs = logsByDevice[device.id] || [];
+-            const latest = logs[logs.length - 1];
+-            return (
+-              <article key={device.id} className="device-card">
+-                <div className="device-card-header">
+-                  <h2>{device.name}</h2>
+-                  {!device.is_active && <span className="status-pill tone-warning">Inativa</span>}
+-                </div>
+-                <p className="device-range">
+-                  {device.device_type === 'freezer' ? 'Congelação' : 'Refrigeração'} · Limite:{' '}
+-                  {device.min_temp}°C a {device.max_temp}°C
+-                </p>
+-                <p className="last-read">
+-                  Última leitura: {latest ? timeAgo(latest.recorded_at) : '—'}
+-                </p>
+-                <div className="mini-chart">
+-                  <TemperatureChart logs={logs} minTemp={device.min_temp} maxTemp={device.max_temp} />
+-                </div>
+-              </article>
+-            );
+-          })}
+-        </div>
+-      )}
+-    </div>
+-  );
+-}
+-
+ export default function AdminBoard() {
+   const [clients, setClients] = useState(null);
+   const [unclaimed, setUnclaimed] = useState([]);
+@@ -673,10 +245,19 @@ export default function AdminBoard() {
+                   {isOpen ? 'Fechar' : 'Ver arcas & leituras'}
+                 </button>
+               </div>
+-              {isOpen && <ClientDetail client={client} />}
++              {isOpen && (
++                <ClientDetail
++                  client={client}
++                  onClientUpdated={(updated) =>
++                    setClients((list) =>
++                      list.map((c) => (c.id === updated.id ? { ...c, ...updated } : c))
++                    )
++                  }
++                />
++              )}
+             </section>
+           );
+         })}
+     </div>
+   );
+-}
+\ No newline at end of file
++}
+diff --git a/frontend/src/components/Login.jsx b/frontend/src/components/Login.jsx
+index 35e9833..bf7b677 100644
+--- a/frontend/src/components/Login.jsx
++++ b/frontend/src/components/Login.jsx
+@@ -92,6 +92,7 @@ export default function Login() {
+       </form>
+ 
+       <div className="auth-links">
++        <Link to="/">← Página inicial</Link>
+         <Link to="/register">Criar conta</Link>
+         <Link className="muted-link" to="/forgot-password">Esqueci a password</Link>
+         <Link className="muted-link" to="/demo">Ver demonstração</Link>
+diff --git a/frontend/src/components/admin/ClientDetail.jsx b/frontend/src/components/admin/ClientDetail.jsx
+new file mode 100644
+index 0000000..01bf7d9
+--- /dev/null
++++ b/frontend/src/components/admin/ClientDetail.jsx
+@@ -0,0 +1,92 @@
++import { useCallback, useEffect, useState } from 'react';
++import { api } from '../../api';
++import TemperatureChart from '../TemperatureChart';
++import ClientProfileBlock from './ClientProfileBlock';
++import { AddDeviceForm } from './DeviceForms';
++import { timeAgo } from './helpers';
++
++// Detalhe de um cliente: as suas arcas + mini-gráficos de leituras
++export default function ClientDetail({ client, onClientUpdated }) {
++  const [devices, setDevices] = useState(null);
++  const [logsByDevice, setLogsByDevice] = useState({});
++  const [error, setError] = useState('');
++  const [showAddDevice, setShowAddDevice] = useState(false);
++
++  const load = useCallback(async () => {
++    setError('');
++    try {
++      const list = await api.adminDevices(client.id);
++      setDevices(list);
++      const entries = await Promise.all(
++        list.map(async (d) => [d.id, await api.adminLogs(client.id, d.id, 60)])
++      );
++      setLogsByDevice(Object.fromEntries(entries));
++    } catch (err) {
++      setError(err.message);
++    }
++  }, [client.id]);
++
++  useEffect(() => {
++    load();
++  }, [load]);
++
++  if (devices === null && !error) {
++    return <p className="light-sub">A carregar arcas…</p>;
++  }
++
++  return (
++    <div className="admin-devices">
++      <ClientProfileBlock client={client} onSaved={onClientUpdated} />
++      {error && <p className="error-text">{error}</p>}
++
++      {!showAddDevice && (
++        <button
++          className="ghost-button add-fridge-toggle"
++          onClick={() => setShowAddDevice(true)}
++        >
++          + Adicionar arca a este cliente
++        </button>
++      )}
++      {showAddDevice && (
++        <AddDeviceForm
++          restaurantId={client.id}
++          onCreated={() => {
++            setShowAddDevice(false);
++            load();
++          }}
++        />
++      )}
++
++      {devices && devices.length === 0 && (
++        <p className="light-sub">Este cliente ainda não tem arcas registadas.</p>
++      )}
++
++      {devices && devices.length > 0 && (
++        <div className="device-grid">
++          {devices.map((device) => {
++            const logs = logsByDevice[device.id] || [];
++            const latest = logs[logs.length - 1];
++            return (
++              <article key={device.id} className="device-card">
++                <div className="device-card-header">
++                  <h2>{device.name}</h2>
++                  {!device.is_active && <span className="status-pill tone-warning">Inativa</span>}
++                </div>
++                <p className="device-range">
++                  {device.device_type === 'freezer' ? 'Congelação' : 'Refrigeração'} · Limite:{' '}
++                  {device.min_temp}°C a {device.max_temp}°C
++                </p>
++                <p className="last-read">
++                  Última leitura: {latest ? timeAgo(latest.recorded_at) : '—'}
++                </p>
++                <div className="mini-chart">
++                  <TemperatureChart logs={logs} minTemp={device.min_temp} maxTemp={device.max_temp} />
++                </div>
++              </article>
++            );
++          })}
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/frontend/src/components/admin/ClientProfileBlock.jsx b/frontend/src/components/admin/ClientProfileBlock.jsx
+new file mode 100644
+index 0000000..5e7c098
+--- /dev/null
++++ b/frontend/src/components/admin/ClientProfileBlock.jsx
+@@ -0,0 +1,219 @@
++import { useState } from 'react';
++import { api } from '../../api';
++
++// Mapeia o cliente (colunas snake_case da API) para os campos do formulário
++// (camelCase que a PATCH espera). Só inclui o que o formulário edita.
++function profileFromClient(client) {
++  return {
++    name: client.name ?? '',
++    legalName: client.legal_name ?? '',
++    taxId: client.tax_id ?? '',
++    addressLine: client.address_line ?? '',
++    postalCode: client.postal_code ?? '',
++    city: client.city ?? '',
++    country: client.country ?? 'Portugal',
++    contactName: client.contact_name ?? '',
++    contactRole: client.contact_role ?? '',
++    phone: client.phone ?? '',
++    billingEmail: client.billing_email ?? '',
++  };
++}
++
++// Dados de perfil/faturação do cliente. O cliente preenche-os em "Os meus
++// dados"; o admin pode aqui retificá-los (ex.: corrigir um NIF errado).
++export default function ClientProfileBlock({ client, onSaved }) {
++  const [editing, setEditing] = useState(false);
++  const [form, setForm] = useState(() => profileFromClient(client));
++  const [error, setError] = useState('');
++  const [saved, setSaved] = useState(false);
++  const [loading, setLoading] = useState(false);
++
++  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
++
++  function startEdit() {
++    setForm(profileFromClient(client));
++    setError('');
++    setSaved(false);
++    setEditing(true);
++  }
++
++  async function handleSave(e) {
++    e.preventDefault();
++    setError('');
++    setSaved(false);
++    if (!form.name.trim()) {
++      setError('O nome do restaurante é obrigatório.');
++      return;
++    }
++    setLoading(true);
++    try {
++      const updated = await api.adminUpdateClient(client.id, form);
++      setForm(profileFromClient(updated));
++      onSaved?.(updated);
++      setSaved(true);
++      setEditing(false);
++    } catch (err) {
++      setError(err.message);
++    } finally {
++      setLoading(false);
++    }
++  }
++
++  if (editing) {
++    return (
++      <form className="add-fridge-card profile-card" onSubmit={handleSave}>
++        <div className="device-card-header">
++          <h2>Editar dados de faturação</h2>
++          <button type="button" className="ghost-button" onClick={() => setEditing(false)}>
++            Cancelar
++          </button>
++        </div>
++
++        <label htmlFor="cp-name">Nome do restaurante</label>
++        <input id="cp-name" value={form.name} onChange={set('name')} required />
++
++        <label htmlFor="cp-legal">Razão social / nome fiscal</label>
++        <input id="cp-legal" value={form.legalName} onChange={set('legalName')} />
++
++        <div className="profile-grid">
++          <div>
++            <label htmlFor="cp-tax">NIF / NIPC</label>
++            <input id="cp-tax" value={form.taxId} onChange={set('taxId')} inputMode="numeric" />
++          </div>
++          <div>
++            <label htmlFor="cp-phone">Telefone</label>
++            <input id="cp-phone" type="tel" value={form.phone} onChange={set('phone')} />
++          </div>
++        </div>
++
++        <label htmlFor="cp-address">Morada</label>
++        <input id="cp-address" value={form.addressLine} onChange={set('addressLine')} />
++
++        <div className="profile-grid">
++          <div>
++            <label htmlFor="cp-postal">Código postal</label>
++            <input id="cp-postal" value={form.postalCode} onChange={set('postalCode')} />
++          </div>
++          <div>
++            <label htmlFor="cp-city">Cidade</label>
++            <input id="cp-city" value={form.city} onChange={set('city')} />
++          </div>
++        </div>
++
++        <label htmlFor="cp-country">País</label>
++        <input id="cp-country" value={form.country} onChange={set('country')} />
++
++        <div className="profile-grid">
++          <div>
++            <label htmlFor="cp-contact">Pessoa de contacto</label>
++            <input id="cp-contact" value={form.contactName} onChange={set('contactName')} />
++          </div>
++          <div>
++            <label htmlFor="cp-role">Função</label>
++            <input id="cp-role" value={form.contactRole} onChange={set('contactRole')} />
++          </div>
++        </div>
++
++        <label htmlFor="cp-email">Email de faturação</label>
++        <input
++          id="cp-email"
++          type="email"
++          value={form.billingEmail}
++          onChange={set('billingEmail')}
++        />
++
++        {error && <p className="error-text">{error}</p>}
++
++        <button type="submit" className="primary-button" disabled={loading}>
++          {loading ? 'A guardar…' : 'Guardar dados'}
++        </button>
++      </form>
++    );
++  }
++
++  const address = [
++    client.address_line,
++    [client.postal_code, client.city].filter(Boolean).join(' '),
++  ]
++    .filter(Boolean)
++    .join(', ');
++
++  const hasAny =
++    client.legal_name ||
++    client.tax_id ||
++    address ||
++    client.contact_name ||
++    client.phone ||
++    client.billing_email ||
++    client.whatsapp_number;
++
++  return (
++    <div className="client-profile">
++      <div className="client-profile-head">
++        <h4>Dados de faturação</h4>
++        <button className="ghost-button" onClick={startEdit}>
++          ✎ Editar dados
++        </button>
++      </div>
++
++      {saved && <p className="success-text">Dados atualizados.</p>}
++
++      {!hasAny ? (
++        <p className="light-sub">
++          Sem dados de faturação. O cliente pode preenchê-los no dashboard em "Os meus dados".
++        </p>
++      ) : (
++        <dl>
++          {client.legal_name && (
++            <>
++              <dt>Razão social</dt>
++              <dd>{client.legal_name}</dd>
++            </>
++          )}
++          {client.tax_id && (
++            <>
++              <dt>NIF</dt>
++              <dd>{client.tax_id}</dd>
++            </>
++          )}
++          {address && (
++            <>
++              <dt>Morada</dt>
++              <dd>
++                {address}
++                {client.country ? `, ${client.country}` : ''}
++              </dd>
++            </>
++          )}
++          {client.contact_name && (
++            <>
++              <dt>Contacto</dt>
++              <dd>
++                {client.contact_name}
++                {client.contact_role ? ` (${client.contact_role})` : ''}
++              </dd>
++            </>
++          )}
++          {client.phone && (
++            <>
++              <dt>Telefone</dt>
++              <dd>{client.phone}</dd>
++            </>
++          )}
++          {client.billing_email && (
++            <>
++              <dt>Email de faturação</dt>
++              <dd>{client.billing_email}</dd>
++            </>
++          )}
++          {client.whatsapp_number && (
++            <>
++              <dt>WhatsApp</dt>
++              <dd>{client.whatsapp_number}</dd>
++            </>
++          )}
++        </dl>
++      )}
++    </div>
++  );
++}
+diff --git a/frontend/src/components/admin/DeviceForms.jsx b/frontend/src/components/admin/DeviceForms.jsx
+new file mode 100644
+index 0000000..c146f8a
+--- /dev/null
++++ b/frontend/src/components/admin/DeviceForms.jsx
+@@ -0,0 +1,217 @@
++import { useState } from 'react';
++import { api } from '../../api';
++
++// Formulário de "nova arca" para um cliente (mostra o token uma única vez)
++export function AddDeviceForm({ restaurantId, onCreated }) {
++  const [name, setName] = useState('');
++  const [deviceType, setDeviceType] = useState('refrigeration');
++  const [minTemp, setMinTemp] = useState(0);
++  const [maxTemp, setMaxTemp] = useState(5);
++  const [error, setError] = useState('');
++  const [loading, setLoading] = useState(false);
++  const [created, setCreated] = useState(null);
++
++  function handleTypeChange(type) {
++    setDeviceType(type);
++    if (type === 'freezer') {
++      setMinTemp(-30);
++      setMaxTemp(-18);
++    } else {
++      setMinTemp(0);
++      setMaxTemp(5);
++    }
++  }
++
++  async function handleSubmit(e) {
++    e.preventDefault();
++    setError('');
++    if (!name.trim()) {
++      setError('Dá um nome à arca (ex: "Arca 1 - Cozinha").');
++      return;
++    }
++    if (Number(minTemp) >= Number(maxTemp)) {
++      setError('O limite mínimo tem de ser menor que o máximo.');
++      return;
++    }
++    setLoading(true);
++    try {
++      const device = await api.adminCreateDevice(restaurantId, {
++        name: name.trim(),
++        deviceType,
++        minTemp: Number(minTemp),
++        maxTemp: Number(maxTemp),
++      });
++      setCreated(device);
++      setName('');
++      onCreated?.();
++    } catch (err) {
++      setError(err.message);
++    } finally {
++      setLoading(false);
++    }
++  }
++
++  if (created) {
++    return (
++      <div className="add-fridge-card">
++        <h2>Arca "{created.name}" criada</h2>
++        <p className="device-range">
++          Copia este token agora — não voltará a ser mostrado. Cola-o em <code>DEVICE_TOKEN</code> no
++          firmware do ESP32.
++        </p>
++        <code className="token-box">{created.device_token}</code>
++        <button className="primary-button" onClick={() => setCreated(null)}>
++          Concluído
++        </button>
++      </div>
++    );
++  }
++
++  return (
++    <form className="add-fridge-card" onSubmit={handleSubmit}>
++      <h2>Nova arca</h2>
++
++      <label htmlFor="admin-fridge-name">Nome</label>
++      <input
++        id="admin-fridge-name"
++        type="text"
++        placeholder="Arca 1 - Cozinha"
++        value={name}
++        onChange={(e) => setName(e.target.value)}
++        required
++      />
++
++      <label>Tipo de equipamento</label>
++      <div className="type-toggle">
++        <button
++          type="button"
++          className={deviceType === 'refrigeration' ? 'active' : ''}
++          onClick={() => handleTypeChange('refrigeration')}
++        >
++          Refrigeração (0°C–5°C)
++        </button>
++        <button
++          type="button"
++          className={deviceType === 'freezer' ? 'active' : ''}
++          onClick={() => handleTypeChange('freezer')}
++        >
++          Congelação (≤ -18°C)
++        </button>
++      </div>
++
++      <div className="range-fields">
++        <div>
++          <label htmlFor="admin-fridge-min">Temp. mínima (°C)</label>
++          <input
++            id="admin-fridge-min"
++            type="number"
++            step="0.5"
++            value={minTemp}
++            onChange={(e) => setMinTemp(e.target.value)}
++          />
++        </div>
++        <div>
++          <label htmlFor="admin-fridge-max">Temp. máxima (°C)</label>
++          <input
++            id="admin-fridge-max"
++            type="number"
++            step="0.5"
++            value={maxTemp}
++            onChange={(e) => setMaxTemp(e.target.value)}
++          />
++        </div>
++      </div>
++
++      {error && <p className="error-text">{error}</p>}
++
++      <button type="submit" className="primary-button" disabled={loading}>
++        {loading ? 'A criar…' : 'Criar arca'}
++      </button>
++    </form>
++  );
++}
++
++// Provisionar uma arca de fábrica (sem dono). Mostra o código de
++// emparelhamento (para a etiqueta) e o device_token (para o firmware).
++export function ProvisionDeviceForm({ onProvisioned }) {
++  const [label, setLabel] = useState('');
++  const [deviceType, setDeviceType] = useState('refrigeration');
++  const [created, setCreated] = useState(null);
++  const [error, setError] = useState('');
++  const [loading, setLoading] = useState(false);
++
++  async function handleSubmit(e) {
++    e.preventDefault();
++    setError('');
++    setLoading(true);
++    try {
++      const device = await api.adminProvisionDevice({ label: label.trim(), deviceType });
++      setCreated(device);
++      setLabel('');
++      onProvisioned?.();
++    } catch (err) {
++      setError(err.message);
++    } finally {
++      setLoading(false);
++    }
++  }
++
++  if (created) {
++    return (
++      <div className="add-fridge-card">
++        <h2>Arca de fábrica #{created.id} criada</h2>
++        <p className="device-range">
++          Imprime o <strong>código de emparelhamento</strong> na etiqueta do equipamento e grava o{' '}
++          <strong>device token</strong> no firmware. O token nunca vai para o cliente.
++        </p>
++        <label>Código de emparelhamento (etiqueta)</label>
++        <code className="token-box">{created.pairing_code}</code>
++        <label>Device token (firmware)</label>
++        <code className="token-box">{created.device_token}</code>
++        <button className="primary-button" onClick={() => setCreated(null)}>Concluído</button>
++      </div>
++    );
++  }
++
++  return (
++    <form className="add-fridge-card" onSubmit={handleSubmit}>
++      <h2>Provisionar arca (fábrica)</h2>
++      <p className="device-range">
++        Cria uma arca sem dono, pronta a ser emparelhada por um cliente com o código da etiqueta.
++      </p>
++
++      <label htmlFor="prov-label">Etiqueta interna (opcional)</label>
++      <input
++        id="prov-label"
++        type="text"
++        placeholder="Lote 2026-01 / caixa 12"
++        value={label}
++        onChange={(e) => setLabel(e.target.value)}
++      />
++
++      <label>Tipo de equipamento</label>
++      <div className="type-toggle">
++        <button
++          type="button"
++          className={deviceType === 'refrigeration' ? 'active' : ''}
++          onClick={() => setDeviceType('refrigeration')}
++        >
++          Refrigeração
++        </button>
++        <button
++          type="button"
++          className={deviceType === 'freezer' ? 'active' : ''}
++          onClick={() => setDeviceType('freezer')}
++        >
++          Congelação
++        </button>
++      </div>
++
++      {error && <p className="error-text">{error}</p>}
++
++      <button type="submit" className="primary-button" disabled={loading}>
++        {loading ? 'A gerar…' : 'Gerar código + token'}
++      </button>
++    </form>
++  );
++}
+diff --git a/frontend/src/components/admin/helpers.js b/frontend/src/components/admin/helpers.js
+new file mode 100644
+index 0000000..48bf66a
+--- /dev/null
++++ b/frontend/src/components/admin/helpers.js
+@@ -0,0 +1,46 @@
++// Peças partilhadas do painel de admin: formatação de tempo e estado do plano.
++
++// "há X min" a partir de um timestamp (mesmo helper do Dashboard)
++export function timeAgo(ts) {
++  if (!ts) return 'sem atividade';
++  const mins = Math.floor((Date.now() - new Date(ts).getTime()) / 60000);
++  if (mins < 1) return 'há instantes';
++  if (mins === 1) return 'há 1 min';
++  if (mins < 60) return `há ${mins} min`;
++  const h = Math.floor(mins / 60);
++  if (h === 1) return 'há 1 h';
++  const d = Math.floor(h / 24);
++  if (d === 1) return 'há 1 dia';
++  return `há ${d} dias`;
++}
++
++// Estado do plano de um cliente (para o admin ver quem está a pagar / em teste).
++const PLAN_LABELS = {
++  trialing: 'Em teste',
++  active: 'Ativo',
++  demo: 'Demonstração',
++  past_due: 'Em atraso',
++  canceled: 'Cancelado',
++  unpaid: 'Por pagar',
++  incomplete: 'Incompleto',
++};
++
++export function planLabel(client) {
++  if (!client.subscription_status) return 'Sem plano';
++  return PLAN_LABELS[client.subscription_status] || client.subscription_status;
++}
++
++export function planTone(client) {
++  const s = client.subscription_status;
++  if (s === 'active' || s === 'trialing') {
++    // Um teste já expirado deixa de dar acesso.
++    const expired =
++      s === 'trialing' &&
++      client.current_period_end &&
++      new Date(client.current_period_end).getTime() < Date.now();
++    return expired ? 'warning' : 'ok';
++  }
++  if (s === 'demo') return 'neutral';
++  if (!s) return 'neutral';
++  return 'danger';
++}
+diff --git a/frontend/src/index.css b/frontend/src/index.css
+index 75d2b5c..eca55d8 100644
+--- a/frontend/src/index.css
++++ b/frontend/src/index.css
+@@ -384,7 +384,16 @@ a { color: inherit; }
+ 
+ /* Dados de faturação do cliente (admin, só leitura) */
+ .client-profile { margin: 0.2rem 0 0.9rem; }
+-.client-profile h4 { margin: 0 0 0.4rem; font-size: 0.9rem; color: var(--navy); }
++.client-profile-head {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 1rem;
++  margin-bottom: 0.4rem;
++}
++.client-profile-head .ghost-button { padding: 0.25rem 0.7rem; font-size: 0.78rem; }
++.client-profile h4 { margin: 0; font-size: 0.9rem; color: var(--navy); }
++.client-profile.profile-card { margin-bottom: 1.1rem; padding: 1.2rem 1.3rem; }
+ .client-profile dl {
+   display: grid;
+   grid-template-columns: max-content 1fr;
+diff --git a/frontend/src/pages/Landing/Landing.jsx b/frontend/src/pages/Landing/Landing.jsx
+index 6545319..7f335f0 100644
+--- a/frontend/src/pages/Landing/Landing.jsx
++++ b/frontend/src/pages/Landing/Landing.jsx
+@@ -1,6 +1,7 @@
+-import { Component, lazy, Suspense } from "react";
++import { Component, lazy, Suspense, useEffect, useState } from "react";
+ import { Link } from "react-router-dom";
+ import { useLang } from "./content";
++import { api } from "../../api";
+ import "./Landing.css";
+ 
+ // Carrega a cena 3D de forma lazy — three.js só vai para um chunk separado,
+@@ -26,9 +27,43 @@ class SceneErrorBoundary extends Component {
+   }
+ }
+ 
++// Preços da landing: os valores vivem em backend/src/services/pricing.js e
++// chegam por GET /api/billing/plans. O `content.js` traz a mesma tabela como
++// ponto de partida, para a secção renderizar logo e continuar correta se a API
++// estiver em baixo — o pedido só substitui o preço, nunca o texto traduzido.
++function usePricing(fallback) {
++  const [pricing, setPricing] = useState(fallback);
++
++  useEffect(() => {
++    let active = true;
++    api
++      .billingPlans()
++      .then((data) => {
++        if (!active || !Array.isArray(data?.plans) || data.plans.length === 0) return;
++        setPricing((current) =>
++          current.map((row) => {
++            const match = data.plans.find((p) => p.key === row.key);
++            return match && Number.isFinite(match.monthly)
++              ? { ...row, monthly: match.monthly }
++              : row;
++          })
++        );
++      })
++      .catch(() => {
++        /* API indisponível: fica a tabela do content.js */
++      });
++    return () => {
++      active = false;
++    };
++  }, [fallback]);
++
++  return pricing;
++}
++
+ export default function Landing() {
+   const { t } = useLang();
+   const year = new Date().getFullYear();
++  const pricing = usePricing(t.pricing);
+ 
+   return (
+     <div className="lp-page">
+@@ -114,7 +149,7 @@ export default function Landing() {
+           <p>{t.pricingSub}</p>
+         </div>
+         <div className="lp-pricing-grid">
+-          {t.pricing.map((p) => (
++          {pricing.map((p) => (
+             <article key={p.label} className="lp-price-card">
+               <span className="lp-price-label">{p.label}</span>
+               <p className="lp-price-value">
+diff --git a/frontend/src/pages/Landing/content.js b/frontend/src/pages/Landing/content.js
+index 637ccb0..61e92e8 100644
+--- a/frontend/src/pages/Landing/content.js
++++ b/frontend/src/pages/Landing/content.js
+@@ -70,10 +70,12 @@ export const LANG = {
+     pricingTitle: "Preços simples, por número de arcas",
+     pricingSub: "Subscrição mensal, sem compromisso. Equipamento orçado à parte.",
+     pricingUnit: "€/mês",
++    // `key` liga cada escalão ao que a API devolve (services/pricing.js): o
++    // preço mostrado vem de lá, aqui fica só o texto traduzido.
+     pricing: [
+-      { label: "1–3 arcas", monthly: 29 },
+-      { label: "4–10 arcas", monthly: 59 },
+-      { label: "11–25 arcas", monthly: 99 },
++      { key: "tier1", label: "1–3 arcas", monthly: 29 },
++      { key: "tier2", label: "4–10 arcas", monthly: 59 },
++      { key: "tier3", label: "11–25 arcas", monthly: 99 },
+     ],
+     pricingNote:
+       "14 dias de teste, sem cartão. Acima de 25 arcas, fala connosco para um orçamento à medida. O equipamento (sensor e instalação) é faturado separadamente.",
+@@ -143,9 +145,9 @@ export const LANG = {
+     pricingSub: "Monthly subscription, no commitment. Equipment quoted separately.",
+     pricingUnit: "€/month",
+     pricing: [
+-      { label: "1–3 fridges", monthly: 29 },
+-      { label: "4–10 fridges", monthly: 59 },
+-      { label: "11–25 fridges", monthly: 99 },
++      { key: "tier1", label: "1–3 fridges", monthly: 29 },
++      { key: "tier2", label: "4–10 fridges", monthly: 59 },
++      { key: "tier3", label: "11–25 fridges", monthly: 99 },
+     ],
+     pricingNote:
+       "14-day trial, no card. Above 25 fridges, talk to us for a tailored quote. Equipment (sensor and installation) is billed separately.",

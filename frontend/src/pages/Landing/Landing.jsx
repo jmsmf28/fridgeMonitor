@@ -7,7 +7,6 @@ import "./Landing.css";
 // Carrega a cena 3D de forma lazy — three.js só vai para um chunk separado,
 // baixado apenas quando esta página é visitada (não afeta /login nem /dashboard).
 const Landing3D = lazy(() => import("./Landing3D"));
-
 // Se a cena 3D falhar a carregar (ex: cache de otimização desatualizado do Vite,
 // ou WebGL indisponível), o hero cai para o fundo degradê estático em vez de
 // deixar a página em branco.
@@ -39,17 +38,19 @@ function usePricing(fallback) {
     api
       .billingPlans()
       .then((data) => {
-        if (!active || !Array.isArray(data?.plans) || data.plans.length === 0) return;
+        if (!active || !Array.isArray(data?.plans) || data.plans.length === 0)
+          return;
         setPricing((current) =>
           current.map((row) => {
             const match = data.plans.find((p) => p.key === row.key);
             return match && Number.isFinite(match.monthly)
               ? { ...row, monthly: match.monthly }
               : row;
-          })
+          }),
         );
       })
-      .catch(() => {
+      .catch((err) => {
+        console.error("[Landing] Erro ao carregar preços:", err);
         /* API indisponível: fica a tabela do content.js */
       });
     return () => {
@@ -60,8 +61,16 @@ function usePricing(fallback) {
   return pricing;
 }
 
+const LANG_LABELS = {
+  "pt-PT": "PT",
+  en: "EN",
+  fr: "FR",
+  es: "ES",
+  de: "DE",
+};
+
 export default function Landing() {
-  const { t } = useLang();
+  const { t, lang, setLang, availableLangs } = useLang();
   const year = new Date().getFullYear();
   const pricing = usePricing(t.pricing);
 
@@ -77,11 +86,29 @@ export default function Landing() {
           <a className="lp-nav-link" href="#contacto">
             {t.contactNav}
           </a>
+          <select
+            className="lp-nav-link"
+            value={lang}
+            onChange={(e) => setLang && setLang(e.target.value)}
+            style={{
+              background: "transparent",
+              border: "none",
+              cursor: "pointer",
+              font: "inherit",
+            }}
+            aria-label="Idioma"
+          >
+            {(availableLangs || ["pt-PT", "en", "fr", "es", "de"]).map((l) => (
+              <option key={l} value={l}>
+                {LANG_LABELS[l] || l}
+              </option>
+            ))}
+          </select>
           <Link className="lp-nav-link" to="/login">
             {t.navCta}
           </Link>
           <Link className="lp-cta-link" to="/register">
-            Criar conta
+            {t.navRegister || "Criar conta"}
           </Link>
         </div>
       </nav>
@@ -99,7 +126,7 @@ export default function Landing() {
           <h1 className="lp-title">{t.heroTitle}</h1>
           <p className="lp-sub">{t.heroSub}</p>
           <Link className="lp-hero-cta" to="/demo">
-            Experimentar demonstração →
+            {t.heroDemo || "Experimentar demonstração"} →
           </Link>
           <Link className="lp-hero-secondary" to="/login">
             {t.heroCta}

@@ -2,9 +2,10 @@ import express from 'express';
 import { pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requireActiveSubscription } from '../middleware/subscription.js';
+import { sanitizeBody, validateEmail } from '../middleware-sanitize.js';
 
 const router = express.Router();
-router.use(requireAuth, requireActiveSubscription);
+router.use(requireAuth, requireActiveSubscription, sanitizeBody('name', 'legalName', 'taxId', 'addressLine', 'postalCode', 'city', 'country', 'contactName', 'contactRole', 'phone', 'billingEmail', 'whatsappNumber'));
 
 // Campos de perfil/faturação editáveis pelo cliente, com o respetivo nome na
 // coluna e o comprimento máximo da coluna. `name` é o nome do restaurante

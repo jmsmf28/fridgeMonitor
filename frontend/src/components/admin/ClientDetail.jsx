@@ -6,11 +6,13 @@ import { AddDeviceForm } from './DeviceForms';
 import { timeAgo } from './helpers';
 
 // Detalhe de um cliente: as suas arcas + mini-gráficos de leituras
-export default function ClientDetail({ client, onClientUpdated }) {
+export default function ClientDetail({ client, onClientUpdated, onClientDeleted }) {
   const [devices, setDevices] = useState(null);
   const [logsByDevice, setLogsByDevice] = useState({});
   const [error, setError] = useState('');
   const [showAddDevice, setShowAddDevice] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   const load = useCallback(async () => {
     setError('');
@@ -30,6 +32,23 @@ export default function ClientDetail({ client, onClientUpdated }) {
     load();
   }, [load]);
 
+  async function handleDelete() {
+    const confirmed = window.confirm(
+      `Tem a certeza que pretende eliminar o cliente "${client.name}"?\n\nEsta ação é irreversível e irá eliminar:\n- Todas as arcas deste cliente\n- Todos os utilizadores associados\n- Todos os registos e alertas\n\nDeseja continuar?`
+    );
+    if (!confirmed) return;
+
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await api.deleteClient(client.id);
+      onClientDeleted?.(client.id);
+    } catch (err) {
+      setDeleteError(err.message);
+      setDeleting(false);
+    }
+  }
+
   if (devices === null && !error) {
     return <p className="light-sub">A carregar arcas…</p>;
   }
@@ -38,6 +57,7 @@ export default function ClientDetail({ client, onClientUpdated }) {
     <div className="admin-devices">
       <ClientProfileBlock client={client} onSaved={onClientUpdated} />
       {error && <p className="error-text">{error}</p>}
+      {deleteError && <p className="error-text">{deleteError}</p>}
 
       {!showAddDevice && (
         <button
@@ -87,6 +107,21 @@ export default function ClientDetail({ client, onClientUpdated }) {
           })}
         </div>
       )}
+
+      <div className="client-danger-zone" style={{ marginTop: '2rem', paddingTop: '1.5rem', borderTop: '1px solid var(--border)' }}>
+        <h4 style={{ color: 'var(--danger, #dc2626)', marginBottom: '0.5rem' }}>Zona de perigo</h4>
+        <p className="light-sub" style={{ marginBottom: '1rem' }}>
+          Eliminar este cliente removerá permanentemente a sua conta, arcas, leituras e utilizadores associados.
+        </p>
+        <button
+          className="ghost-button"
+          style={{ color: 'var(--danger, #dc2626)', borderColor: 'var(--danger, #dc2626)' }}
+          onClick={handleDelete}
+          disabled={deleting}
+        >
+          {deleting ? 'A eliminar…' : '🗑 Eliminar cliente'}
+        </button>
+      </div>
     </div>
   );
 }

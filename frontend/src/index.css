@@ -525,15 +525,26 @@ a { color: inherit; }
 /* Checkbox de consentimento (registo) */
 .consent-row {
   display: flex;
-  align-items: flex-start;
-  gap: 0.55rem;
+  align-items: center;
+  gap: 0.6rem;
   margin-top: 1.1rem;
   font-size: 0.84rem;
   line-height: 1.45;
   color: var(--muted);
+}
+.consent-row input {
+  margin: 0;
+  flex: none;
+  width: auto;
   cursor: pointer;
 }
-.consent-row input { margin: 0.15rem 0 0; flex: none; }
+.consent-row label {
+  margin: 0 !important;
+  font-weight: 400 !important;
+  color: var(--muted) !important;
+  cursor: pointer;
+  display: inline !important;
+}
 .consent-row a { color: var(--navy); font-weight: 600; text-decoration: none; }
 .consent-row a:hover { text-decoration: underline; }
 

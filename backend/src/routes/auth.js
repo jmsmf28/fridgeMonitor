@@ -8,6 +8,7 @@ import { sendMail, verificationEmail, passwordResetEmail, demoCredentialsEmail }
 import { signEmailVerification, verifyEmailToken, signPasswordReset, verifyPasswordResetToken } from '../services/tokens.js';
 import { frontendUrl } from '../services/stripe.js';
 import { provisionDemo } from '../services/demo.js';
+import { sanitizeBody, validateEmail } from '../middleware-sanitize.js';
 
 const router = express.Router();
 
@@ -29,7 +30,7 @@ async function sendVerificationEmail(user) {
   await sendMail({ to: user.email, subject, text });
 }
 
-router.post('/login', loginLimiter, async (req, res) => {
+router.post('/login', loginLimiter, sanitizeBody('email', 'password'), validateEmail, async (req, res) => {
   const { email, password } = req.body;
 
   if (!email || !password) {
@@ -86,7 +87,7 @@ router.post('/login', loginLimiter, async (req, res) => {
 
 // Registo self-service: cria restaurante + dono, envia email de confirmação.
 // Não devolve token — o utilizador tem de confirmar o email antes de entrar.
-router.post('/register', loginLimiter, async (req, res) => {
+router.post('/register', loginLimiter, sanitizeBody('email', 'password', 'restaurantName', 'acceptedTerms'), validateEmail, async (req, res) => {
   const { email, password, restaurantName, acceptedTerms } = req.body;
 
   if (!email || !password || !restaurantName) {
