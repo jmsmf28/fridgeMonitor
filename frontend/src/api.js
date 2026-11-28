@@ -22,18 +22,18 @@ export function isAdmin() {
   return sessionStorage.getItem("isAdmin") === "1";
 }
 
-async function request(path, options = {}) {
+async function request(path, options = {}, requireAuth = true) {
   const token = getToken();
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(requireAuth && token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
   });
 
-  if (res.status === 401) {
+  if (res.status === 401 && requireAuth) {
     clearToken();
     window.location.href = "/login";
     return;
@@ -65,35 +65,35 @@ export const api = {
     request("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
-    }),
+    }, false),
 
   register: (email, password, restaurantName, acceptedTerms) =>
     request("/api/auth/register", {
       method: "POST",
       body: JSON.stringify({ email, password, restaurantName, acceptedTerms }),
-    }),
+    }, false),
 
   verifyEmail: (token) =>
-    request("/api/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) }),
+    request("/api/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) }, false),
 
   resendVerification: (email) =>
     request("/api/auth/resend-verification", {
       method: "POST",
       body: JSON.stringify({ email }),
-    }),
+    }, false),
 
   forgotPassword: (email) =>
-    request("/api/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) }),
+    request("/api/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) }, false),
 
   resetPassword: (token, password) =>
     request("/api/auth/reset-password", {
       method: "POST",
       body: JSON.stringify({ token, password }),
-    }),
+    }, false),
 
   // Cria uma conta de demonstração (14 dias) e envia as credenciais por email.
   createDemo: (email) =>
-    request("/api/auth/demo", { method: "POST", body: JSON.stringify({ email }) }),
+    request("/api/auth/demo", { method: "POST", body: JSON.stringify({ email }) }, false),
 
   // Muda a password do utilizador com sessão iniciada (exige a atual).
   changePassword: (currentPassword, newPassword) =>
@@ -106,7 +106,7 @@ export const api = {
   billingStatus: () => request("/api/billing/status"),
 
   // Escalões de preço (público — usado pela landing).
-  billingPlans: () => request("/api/billing/plans"),
+  billingPlans: () => request("/api/billing/plans", {}, false),
 
   billingCheckout: () => request("/api/billing/checkout", { method: "POST" }),
 
@@ -165,6 +165,10 @@ export const api = {
     request("/api/admin/devices", { method: "POST", body: JSON.stringify(payload) }),
 
   adminUnclaimedDevices: () => request("/api/admin/devices/unclaimed"),
+
+  // Elimina um cliente e todos os dados associados
+  deleteClient: (restaurantId) =>
+    request(`/api/admin/clients/${restaurantId}`, { method: "DELETE" }),
 
   // Devolve um Blob (PDF), não JSON — não pode passar por request().
   async downloadDeviceReport(deviceId, month, year) {

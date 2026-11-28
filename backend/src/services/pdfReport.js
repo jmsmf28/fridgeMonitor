@@ -24,14 +24,18 @@ function inRange(log, device) {
  * "leitura da tarde" a mais próxima do fim (a partir das 12h) — isto cobre
  * a exigência de registo mínimo duas vezes por dia.
  */
+function sanitizeForFilename(str) {
+  return String(str).replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '');
+}
+
 export function streamHaccpReport(res, { restaurantName, device, logs, month, year }) {
   const doc = new PDFDocument({ margin: 40, size: 'A4' });
 
-  const fileSafeName = device.name.replace(/[^a-z0-9]+/gi, '-');
+  const safeDeviceName = sanitizeForFilename(device.name);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="registo-temperaturas-${fileSafeName}-${year}-${String(month).padStart(2, '0')}.pdf"`
+    `attachment; filename="registo-temperaturas-${safeDeviceName}-${year}-${String(month).padStart(2, '0')}.pdf"`
   );
   doc.pipe(res);
 

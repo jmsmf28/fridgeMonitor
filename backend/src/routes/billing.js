@@ -9,6 +9,7 @@ import {
   handleStripeEvent,
 } from '../services/subscriptions.js';
 import { planState, publicPlans } from '../services/pricing.js';
+import { sanitizeBody, validateEmail } from '../middleware-sanitize.js';
 
 const router = express.Router();
 
@@ -50,7 +51,7 @@ router.get('/status', requireAuth, async (req, res) => {
 });
 
 // POST /api/billing/checkout — devolve o URL da sessão de checkout Stripe
-router.post('/checkout', requireAuth, async (req, res) => {
+router.post('/checkout', requireAuth, sanitizeBody('restaurantId'), async (req, res) => {
   if (!isStripeConfigured()) {
     return res.status(503).json({ error: 'Pagamentos ainda não estão configurados.' });
   }
@@ -58,7 +59,17 @@ router.post('/checkout', requireAuth, async (req, res) => {
     return res.status(400).json({ error: 'Esta conta não está associada a um restaurante.' });
   }
   try {
-    const restaurant = await loadRestaurant(req.user.restaurantId);
+    const restaurantId = parseInt(req.body.restaurantId, 10);
+    if (isNaN(restaurantId)) {
+      return res.status(400).json({ error: 'Restaurant ID inválido.' });
+    }
+
+    // Authorization check: ensure user owns the restaurant
+    if (restaurantId !== req.user.restaurantId) {
+      return res.status(403).json({ error: 'Acesso negado.' });
+    }
+
+    const restaurant = await loadRestaurant(restaurantId);
     if (!restaurant) return res.status(404).json({ error: 'Restaurante não encontrado.' });
 
     const session = await createCheckoutSession(restaurant);

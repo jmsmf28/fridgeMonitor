@@ -253,6 +253,10 @@ export default function AdminBoard() {
                       list.map((c) => (c.id === updated.id ? { ...c, ...updated } : c))
                     )
                   }
+                  onClientDeleted={(deletedId) => {
+                    setClients((list) => list.filter((c) => c.id !== deletedId));
+                    setOpenId(null);
+                  }}
                 />
               )}
             </section>

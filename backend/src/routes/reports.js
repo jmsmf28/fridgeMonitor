@@ -4,8 +4,10 @@ import { requireAuth } from '../middleware/auth.js';
 import { requireActiveSubscription } from '../middleware/subscription.js';
 import { apiLimiter } from '../middleware/rateLimiter.js';
 import { streamHaccpReport } from '../services/pdfReport.js';
+import { sanitizeBody } from '../middleware-sanitize.js';
 
 const router = express.Router();
+router.use(requireAuth, requireActiveSubscription, sanitizeBody('deviceId'));
 
 // GET /api/devices/:deviceId/report/pdf?month=9&year=2026
 router.get('/devices/:deviceId/report/pdf', apiLimiter, requireAuth, requireActiveSubscription, async (req, res) => {

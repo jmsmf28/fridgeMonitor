@@ -80,7 +80,7 @@ export default function Register() {
         />
         <p className="field-hint">Mínimo de 8 caracteres.</p>
 
-        <label className="consent-row" htmlFor="terms">
+        <div className="consent-row">
           <input
             id="terms"
             type="checkbox"
@@ -88,23 +88,23 @@ export default function Register() {
             onChange={(e) => setAccepted(e.target.checked)}
             required
           />
-          <span>
+          <label htmlFor="terms">
             Li e aceito os <Link to="/termos">Termos de Serviço</Link> e a{' '}
             <Link to="/privacidade">Política de Privacidade</Link>.
-          </span>
-        </label>
+          </label>
+        </div>
 
         {error && <p className="error-text">{error}</p>}
 
         <button type="submit" className="primary-button" disabled={loading}>
           {loading ? 'A criar conta…' : 'Criar conta'}
         </button>
-      </form>
 
-      <div className="auth-links">
-        <Link to="/login">Já tenho conta</Link>
-        <Link className="muted-link" to="/demo">Experimentar sem conta</Link>
-      </div>
+        <div className="auth-links">
+          <Link to="/login">Já tenho conta</Link>
+          <Link className="muted-link" to="/demo">Experimentar sem conta</Link>
+        </div>
+      </form>
     </AuthShell>
   );
 }

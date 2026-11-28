@@ -1,0 +1,50 @@
+[
+  {
+    "file": "C:\\Users\\HP\\Desktop\\FridgeMonitorV2\\frontend/src/components/admin/ClientDetail.jsx",
+    "line": 238,
+    "summary": "planLabel and planTone used without import from helpers",
+    "failure_scenario": "When a client detail page loads, ReferenceError crashes component rendering - planTone(client) and planLabel(client) are used in JSX (lines 238-239) but are not imported in ClientDetail.jsx, which only imports timeAgo from ./admin/helpers, causing the plan status pill and label to fail to display and breaking the client detail view"
+  },
+  {
+    "file": "C:\\Users\\HP\\Desktop\\FridgeMonitorV2\\frontend/src/components/admin/helpers.js",
+    "line": 37,
+    "summary": "planTone returns 'ok' for trialing accounts with null current_period_end",
+    "failure_scenario": "A trialing account where current_period_end is null or undefined incorrectly shows 'ok' tone instead of 'warning', misleading admins about the account's actual subscription status and access state"
+  },
+  {
+    "file": "C:\\Users\\HP\\Desktop\\FridgeMonitorV2\\frontend/src/components/admin/DeviceForms.jsx",
+    "line": 32,
+    "summary": "minTemp/maxTemp comparison uses Number() on potentially non-numeric values",
+    "failure_scenario": "If the API returns minTemp or maxTemp as non-numeric strings, Number() returns NaN, and NaN >= NaN is always false, so the validation check incorrectly passes, allowing invalid temperature ranges to be submitted for a device"
+  },
+  {
+    "file": "C:\\Users\\HP\\Desktop\\FridgeMonitorV2\\frontend/src/components/admin/ClientProfileBlock.jsx",
+    "line": 186,
+    "summary": "billingEmail validation only checks format, not uniqueness in database",
+    "failure_scenario": "The admin PATCH endpoint validates billingEmail format with EMAIL_RE regex but doesn't verify the email is unique in the database, potentially allowing duplicate billing emails across restaurant accounts if the backend doesn't enforce DB-level uniqueness"
+  },
+  {
+    "file": "C:\\Users\\HP\\Desktop\\FridgeMonitorV2\\frontend/src/pages/Landing/Landing.jsx",
+    "line": 35,
+    "summary": "usePricing hook has incomplete error handling - silent catch",
+    "failure_scenario": "If the API call fails (network error, 500), the .catch() silently does nothing, leaving pricing as the initial fallback state - users may see stale/incorrect pricing or the pricing section may not render properly, creating a poor user experience"
+  },
+  {
+    "file": "C:\\Users\\HP\\Desktop\\FridgeMonitorV2\\frontend/src/components/admin/helpers.js",
+    "line": 28,
+    "summary": "planLabel has no fallback for unknown subscription_status values beyond returning raw string",
+    "failure_scenario": "If a subscription_status value not in PLAN_LABELS is returned from the API, planLabel falls back to returning the raw value, which may display unintended/untranslated text in the UI instead of a proper localized label, confusing admins"
+  },
+  {
+    "file": "C:\\Users\\HP\\Desktop\\FridgeMonitorV2\\backend/src/routes/admin.js",
+    "line": 162,
+    "summary": "router.patch handler uses Number() instead of parseInt() for restaurantId",
+    "failure_scenario": "Number(req.params.restaurantId) can parse unexpected formats (e.g., '123abc' becomes 123); using parseInt(req.params.restaurantId, 10) would be more robust and prevent edge cases where non-numeric strings silently evaluate to NaN"
+  },
+  {
+    "file": "C:\\Users\\HP\\Desktop\\FridgeMonitorV2\\backend/src/routes/admin.js",
+    "line": 172,
+    "summary": "PATCH /api/admin/clients endpoint does not check for duplicate emails",
+    "failure_scenario": "The admin client profile update endpoint validates billingEmail format but does not check if the email already exists in the database, potentially allowing an admin to set a billing email that's already associated with another restaurant account"
+  }
+]

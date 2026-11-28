@@ -6,9 +6,10 @@ import { requireActiveSubscription } from '../middleware/subscription.js';
 import { pairingLimiter } from '../middleware/rateLimiter.js';
 import { normalizePairingCode } from '../services/pairing.js';
 import { MAX_DEVICES, countDevices, syncSubscriptionTier } from '../services/pricing.js';
+import { sanitizeBody } from '../middleware-sanitize.js';
 
 const router = express.Router();
-router.use(requireAuth, requireActiveSubscription);
+router.use(requireAuth, requireActiveSubscription, sanitizeBody('name', 'deviceType', 'minTemp', 'maxTemp'));
 
 // Bloqueia a criação/emparelhamento acima do tecto do plano (25 arcas). Acima
 // disto é sob consulta — não deixamos crescer sem um acordo comercial.
@@ -129,6 +130,43 @@ router.post('/', async (req, res) => {
 
   res.status(201).json(result.rows[0]);
   syncSubscriptionTier(req.user.restaurantId);
+});
+
+// GET /api/devices/:deviceId/logs — obtém logs de temperatura de um dispositivo
+router.get('/:deviceId/logs', async (req, res) => {
+  const deviceId = parseInt(req.params.deviceId, 10);
+  if (isNaN(deviceId)) {
+    return res.status(400).json({ error: 'ID de dispositivo inválido.' });
+  }
+
+  // Authorisation check: ensure device belongs to user's restaurant
+  try {
+    const deviceCheck = await pool.query(
+      'SELECT id FROM devices WHERE id = $1 AND restaurant_id = $2',
+      [deviceId, req.user.restaurantId]
+    );
+    if (deviceCheck.rows.length === 0) {
+      return res.status(403).json({ error: 'Acesso negado ou dispositivo não encontrado.' });
+    }
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'Erro interno.' });
+  }
+
+  const limit = Math.min(Number(req.query.limit) || 60, 1000);
+
+  try {
+    const result = await pool.query(
+      `SELECT temperature, is_valid, recorded_at FROM temperature_logs
+       WHERE device_id = $1 ORDER BY recorded_at DESC LIMIT $2`,
+      [deviceId, limit]
+    );
+
+    res.json(result.rows.reverse());
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Erro interno.' });
+  }
 });
 
 // Revoga/desativa uma arca (ex: dispositivo perdido ou comprometido)
