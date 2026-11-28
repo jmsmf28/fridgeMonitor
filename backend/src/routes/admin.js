@@ -159,8 +159,13 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // faturação de um cliente (patch parcial, mesma validação do lado do dono).
 // ------------------------------------------------------------------
 router.patch('/clients/:restaurantId', async (req, res) => {
+<<<<<<< HEAD
   const restaurantId = parseInt(req.params.restaurantId, 10);
   if (isNaN(restaurantId)) {
+=======
+  const restaurantId = Number(req.params.restaurantId);
+  if (!Number.isInteger(restaurantId)) {
+>>>>>>> 418c87e (Admin pode retificar o perfil/faturação de um cliente)
     return res.status(400).json({ error: 'Cliente inválido.' });
   }
 
@@ -186,6 +191,7 @@ router.patch('/clients/:restaurantId', async (req, res) => {
       if (value.length > spec.max) {
         return res.status(400).json({ error: `O campo "${key}" é demasiado longo.` });
       }
+<<<<<<< HEAD
       if (key === 'billingEmail') {
         if (!EMAIL_RE.test(value)) {
           return res.status(400).json({ error: 'Email de faturação inválido.' });
@@ -203,6 +209,10 @@ router.patch('/clients/:restaurantId', async (req, res) => {
           console.error(err);
           return res.status(500).json({ error: 'Erro ao validar email.' });
         }
+=======
+      if (key === 'billingEmail' && !EMAIL_RE.test(value)) {
+        return res.status(400).json({ error: 'Email de faturação inválido.' });
+>>>>>>> 418c87e (Admin pode retificar o perfil/faturação de um cliente)
       }
     }
 
