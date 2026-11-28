@@ -24,5 +24,10 @@ Thumbs.db
 
 # Config local do Claude Code (permissões, estado da sessão) — não é do produto
 .claude/
-.claude-flow/
-.claude/settings.local.json
+
+# Ruflo local secrets and runtime data
+.env.local
+.env.*.local
+.claude-flow/data/
+.claude-flow/logs/
+.claude-flow/sessions/
